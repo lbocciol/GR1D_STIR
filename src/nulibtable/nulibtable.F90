@@ -207,7 +207,7 @@ subroutine nulibtable_range_species_range_energy(xrho,xtemp,xye,eas,eas_n1,eas_n
   do ins=1,nulibtable_number_species
      do ing=1,nulibtable_number_groups
         index = (ins-1)*nulibtable_number_groups + (ing-1) + 1
-        eas(ins,ing,1) = 10.0d0**xeas(index)
+        eas(ins,ing,1) = exp(xeas(index)*2.302585092994046d0)
      enddo
   enddo
 
@@ -219,7 +219,7 @@ subroutine nulibtable_range_species_range_energy(xrho,xtemp,xye,eas,eas_n1,eas_n
   do ins=1,nulibtable_number_species
      do ing=1,nulibtable_number_groups
         index = (ins-1)*nulibtable_number_groups + (ing-1) + 1
-        eas(ins,ing,2) = 10.0d0**xeas(index)
+        eas(ins,ing,2) = exp(xeas(index)*2.302585092994046d0)
      enddo
   enddo
 
@@ -231,7 +231,7 @@ subroutine nulibtable_range_species_range_energy(xrho,xtemp,xye,eas,eas_n1,eas_n
   do ins=1,nulibtable_number_species
      do ing=1,nulibtable_number_groups
         index = (ins-1)*nulibtable_number_groups + (ing-1) + 1
-        eas(ins,ing,3) = 10.0d0**xeas(index)
+        eas(ins,ing,3) = exp(xeas(index)*2.302585092994046d0)
      enddo
   enddo
 
@@ -296,7 +296,7 @@ subroutine nulibtable_inelastic_range_species_range_energy2(xtemp,xeta, &
      do ing_in=1,nulibtable_number_groups
         do ing_out=1,ing_in
            index = index + 1
-           eas(ins,ing_in,ing_out,1) = 10.0d0**xeas(index)
+           eas(ins,ing_in,ing_out,1) = exp(xeas(index)*2.302585092994046d0)
         enddo
      enddo
      do ing_in=1,nulibtable_number_groups
@@ -380,7 +380,7 @@ subroutine nulibtable_inelastic_single_species_range_energy2(xtemp,xeta, &
   do ing_in=1,nulibtable_number_groups
      do ing_out=1,ing_in
         index = index + 1
-        eas(ing_in,ing_out,1) = 10.0d0**xeas(index)
+        eas(ing_in,ing_out,1) = exp(xeas(index)*2.302585092994046d0)
      enddo
   enddo
   do ing_in=1,nulibtable_number_groups
@@ -464,9 +464,9 @@ subroutine nulibtable_epannihil_range_species_range_energy2(xtemp,xeta, &
      do ing_this=1,nulibtable_number_groups
         do ing_that=1,nulibtable_number_groups
            index = index + 1
-           eas(ins,ing_this,ing_that,1) = 10.0d0**xeas(index)
+           eas(ins,ing_this,ing_that,1) = exp(xeas(index)*2.302585092994046d0)
            index = index + 1
-           eas(ins,ing_this,ing_that,2) = 10.0d0**xeas(index)
+           eas(ins,ing_this,ing_that,2) = exp(xeas(index)*2.302585092994046d0)
 !           eas(ins,ing_this,ing_that,1) = eas(ins,ing_this,ing_that,2)* &
 !                exp(-(nulibtable_energies(ing_this)+nulibtable_energies(ing_that))/(xtemp*energy_conversion))
 
@@ -544,9 +544,9 @@ subroutine nulibtable_epannihil_single_species_range_energy2(xtemp,xeta, &
   do ing_this=1,nulibtable_number_groups
      do ing_that=1,nulibtable_number_groups
         index = index + 1
-        eas(ing_this,ing_that,1) = 10.0d0**xeas(index)
+        eas(ing_this,ing_that,1) = exp(xeas(index)*2.302585092994046d0)
         index = index + 1
-        eas(ing_this,ing_that,2) = 10.0d0**xeas(index)
+        eas(ing_this,ing_that,2) = exp(xeas(index)*2.302585092994046d0)
 !        eas(ing_this,ing_that,1) = eas(ing_this,ing_that,2)* &
 !             (exp(-(nulibtable_energies(ing_this)+nulibtable_energies(ing_that))/(xtemp*energy_conversion)))
      enddo
