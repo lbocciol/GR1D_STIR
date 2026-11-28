@@ -82,6 +82,12 @@ subroutine M1_implicitstep(dts,implicit_factor)
   real*8 :: vLt1(2), vLt2(2), vLE1(2), vLE2(2), vLF1(2), vLF2(2)
   real*8 :: vnmJ, vJj, vdJdEj, vdJdFj, vHd1, vHd2, vdHE1, vdHE2, vdHF1, vdHF2
   integer :: ia, ia_ro
+  ! modified Newton (coupled case): LU of the preconditioned Jacobian and the
+  ! block preconditioner kept from the last refresh
+  logical :: mn_active, mn_use, mn_have_lu, mn_refresh, mn_force
+  integer :: mn_frozen, mn_piv(2*number_groups)
+  real*8 :: mn_lu(2*number_groups,2*number_groups), mn_inv(2*number_groups,2*number_groups)
+  real*8 :: mn_upd, mn_prevupd
 
   integer :: i,j,k,ii,jj,count,j_prime
   integer :: location(1)
@@ -108,6 +114,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
 
   nothappenyet1 = .true.
   nothappenyet2 = .true.
+  mn_active = include_Ielectron_imp.or.include_energycoupling_imp.or.include_epannihil_kernels
   !$OMP PARALLEL DO PRIVATE(i,j,div_v,dvdt,M1en_Exp_term,M1flux_Exp_term,eddy,eddytt, &
   !$OMP eddyff,chi,heatterm,heattermff,NLsolve_x,sourceS,sourceG,h,invalp,invalp2, &
   !$OMP alp2,onealp,invX,invX2,X2,oneX,W2,oneW,v2,onev,invr,invr2,local_u,local_uup, &
@@ -127,7 +134,8 @@ subroutine M1_implicitstep(dts,implicit_factor)
   !$OMP info,trouble_brewing,changedtwice,species_factor,ispecies_factor, &
   !$OMP kRout0,kRout1,kRin0,kRin1,vt_RF,vt_dE,vt_dEp,vt_dF,vt_dFp,vnpJp,vpre,vA,vB, &
   !$OMP vCE,vDE,vCF,vDF,vLt1,vLt2,vLE1,vLE2,vLF1,vLF2,vnmJ,vJj,vdJdEj,vdJdFj, &
-  !$OMP vHd1,vHd2,vdHE1,vdHE2,vdHF1,vdHF2,ia,ia_ro) &
+  !$OMP vHd1,vHd2,vdHE1,vdHE2,vdHF1,vdHF2,ia,ia_ro, &
+  !$OMP mn_use,mn_have_lu,mn_refresh,mn_force,mn_frozen,mn_piv,mn_lu,mn_inv,mn_upd,mn_prevupd) &
   !$OMP SCHEDULE(dynamic,2)
   do k=ghosts1+1,M1_imaxradii
      do i=1,number_species_to_evolve
@@ -355,10 +363,19 @@ subroutine M1_implicitstep(dts,implicit_factor)
            if (minval(kRout0).lt.0.0d0) stop "R0out should not be less than 0"
         endif
 
+        ! modified Newton state for this zone/species solve
+        mn_have_lu = .false.
+        mn_refresh = .true.
+        mn_force = .false.
+        mn_frozen = 0
+        mn_prevupd = huge(1.0d0)
+
         !start implicit loop
         stillneedconvergence = .true.
         count = 0
         do while (stillneedconvergence)
+           ! modified Newton: reuse the stored LU this iteration?
+           mn_use = mn_active .and. mn_have_lu .and. .not.mn_refresh
            !reset calculated variables
            ies_sourceterms = 0.0d0
            epannihil_sourceterms = 0.0d0
@@ -691,6 +708,9 @@ subroutine M1_implicitstep(dts,implicit_factor)
                             (kRin1(j_prime,j)-kRout1(j_prime,j)) - &
                             vB(ia)*vnpJp(j_prime)*kRout0(j_prime,j))* &
                             nulibtable_inv_energies(j_prime)
+                    enddo
+                    if (.not.mn_use) then
+                    do j_prime=1,number_groups
                        vt_dE(j_prime) = vpre(ia)*( &
                             vCE(ia)*kRin0(j_prime,j)*local_J(j_prime) + &
                             local_H(j_prime,ia)*onethird*vdJdEj*(kRout1(j_prime,j)-kRin1(j_prime,j)) - &
@@ -724,11 +744,16 @@ subroutine M1_implicitstep(dts,implicit_factor)
                             vB(ia)*local_dJdF(j_prime)*kRout0(j_prime,j))* &
                             nulibtable_inv_energies(j_prime)
                     enddo
-                    ! accumulate in the original order (j' ascending)
+                    endif
+                    ! accumulate in the original order (j' ascending); the
+                    ! Jacobian terms only when it is refreshed
                     ia_ro = (ia-1)*number_groups
                     do j_prime=1,number_groups
                        RF(j+ia_ro) = RF(j+ia_ro) + vt_RF(j_prime)
                        ies_sourceterms(j+ia_ro) = ies_sourceterms(j+ia_ro) - vt_RF(j_prime)
+                    enddo
+                    if (.not.mn_use) then
+                    do j_prime=1,number_groups
                        NL_jacobian(j+ia_ro,j) = NL_jacobian(j+ia_ro,j) - vt_dE(j_prime)
                        NL_jacobian(j+ia_ro,j_prime) = NL_jacobian(j+ia_ro,j_prime) - vt_dEp(j_prime)
                        NL_jacobian(j+ia_ro,j+number_groups) = NL_jacobian(j+ia_ro,j+number_groups) - &
@@ -736,6 +761,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
                        NL_jacobian(j+ia_ro,j_prime+number_groups) = &
                             NL_jacobian(j+ia_ro,j_prime+number_groups) - vt_dFp(j_prime)
                     enddo
+                    endif
                  enddo
                  ies_sourceterm(k,i,j,1) = ies_sourceterms(j)/(implicit_factor*dts*alp2)
                  ies_sourceterm(k,i,j,2) = ies_sourceterms(j+number_groups)/(implicit_factor*dts*X2)
@@ -997,6 +1023,11 @@ subroutine M1_implicitstep(dts,implicit_factor)
 
            enddo
 
+           ! Modified Newton (coupled case only): refresh = precondition the
+           ! current Jacobian and factor it; otherwise reuse the stored LU and
+           ! block preconditioner and only precondition the new residual
+           ! (the step is then J0^-1 RF instead of J^-1 RF).
+           if (.not.mn_use) then
            !precondition assuming the dominant terms on the diagonals
            inverse = 0.0d0
            do j=1,number_groups
@@ -1050,9 +1081,21 @@ subroutine M1_implicitstep(dts,implicit_factor)
               enddo
            endif
 
+           else
+              do j=1,2*number_groups
+                 if (j.le.number_groups) then
+                    jj = j+number_groups
+                    new_RF(j) = mn_inv(j,j)*RF(j) + mn_inv(j,jj)*RF(jj)
+                 else
+                    jj = j-number_groups
+                    new_RF(j) = mn_inv(j,jj)*RF(jj) + mn_inv(j,j)*RF(j)
+                 endif
+              enddo
+           endif
+
            old_jacobian = NL_jacobian
            old_RF = RF
-           NL_jacobian = new_NL_jacobian
+           if (.not.mn_use) NL_jacobian = new_NL_jacobian
            RF = new_RF
 
            oldx = NLsolve_x
@@ -1060,7 +1103,20 @@ subroutine M1_implicitstep(dts,implicit_factor)
            
 #if HAVE_LAPACK
            RF = -RF
-           call dgesv(2*number_groups,1,NL_jacobian,2*number_groups,pivot,RF,2*number_groups,info)
+           if (mn_active) then
+              if (.not.mn_use) then
+                 mn_lu = NL_jacobian
+                 call dgetrf(2*number_groups,2*number_groups,mn_lu,2*number_groups,mn_piv,info)
+                 mn_inv = inverse
+                 mn_have_lu = .true.
+                 mn_frozen = 0
+              else
+                 mn_frozen = mn_frozen + 1
+              endif
+              call dgetrs('N',2*number_groups,1,mn_lu,2*number_groups,mn_piv,RF,2*number_groups,info)
+           else
+              call dgesv(2*number_groups,1,NL_jacobian,2*number_groups,pivot,RF,2*number_groups,info)
+           endif
 #else
            stop "You need to have matrix inversion software" 
 #endif
@@ -1122,6 +1178,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
               endif
 
               problem_fixing = .true.
+              mn_force = .true.   ! sources changed: refresh the Jacobian
               
               do j=1,number_groups
                  if (NLsolve_x(j).lt.0.0d0) then
@@ -1190,6 +1247,13 @@ subroutine M1_implicitstep(dts,implicit_factor)
            endif
 
            RF = RF/NLsolve_x
+
+           ! modified Newton: refresh when the update stops contracting, after
+           ! 4 iterations on the same LU, or after the positivity fixes above
+           mn_upd = maxval(abs(RF))
+           mn_refresh = mn_force .or. mn_upd.gt.0.5d0*mn_prevupd .or. mn_frozen.ge.4
+           mn_force = .false.
+           mn_prevupd = mn_upd
 
            if (count.gt.90) then
               write(*,*) k,count, maxval(abs(RF)),maxloc(abs(RF))
