@@ -20,6 +20,15 @@ subroutine M1_explicitterms(dts,implicit_factor)
   real*8 :: M1en_space(n1),M1flux_space(n1)
   real*8 :: M1chi_space(n1),M1eddy_space(n1)
   real*8 :: M1en_space_plus(n1),M1en_space_minus(n1)
+  ! explicit inelastic block: kernels contiguous in j', per-j factors, j' terms
+  real*8 :: xRout0(number_groups,number_groups), xRout1(number_groups,number_groups)
+  real*8 :: xRin0(number_groups,number_groups), xRin1(number_groups,number_groups)
+  logical :: xe_dense
+  real*8 :: xe_dfac, xe_pE, xe_pF, xe_npJ(number_groups)
+  real*8 :: xe_a1, xe_c11, xe_c12, xe_b3, xe_d31, xe_d32, xe_b4, xe_d41, xe_d42
+  real*8 :: xe_a5, xe_c51, xe_c52, xe_b7, xe_d71, xe_d72, xe_b8, xe_d81, xe_d82
+  real*8 :: xe_t1(number_groups), xe_t2(number_groups), xe_t3(number_groups), xe_t4(number_groups)
+  real*8 :: xe_t5(number_groups), xe_t6(number_groups), xe_t7(number_groups), xe_t8(number_groups)
   real*8 :: M1flux_space_plus(n1),M1flux_space_minus(n1)
   real*8 :: M1chi_space_plus(n1),M1chi_space_minus(n1)
   real*8 :: M1eddy_space_plus(n1),M1eddy_space_minus(n1)
@@ -778,7 +787,11 @@ subroutine M1_explicitterms(dts,implicit_factor)
      !$OMP invX,invX2,X2,oneX,W2,oneW,v2,onev,invr,invr2,local_u,local_uup, &
      !$OMP local_littleh,local_littlehupup,local_Hdown,local_Ltilde,JoverE, &
      !$OMP JoverF,HoverE,HoverF,LoverE,LoverF,j,j_prime,nucubed,nucubedprime, &
-     !$OMP R0out,R1out,R0in,R1in,ies_temp,species_factor)
+     !$OMP R0out,R1out,R0in,R1in,ies_temp,species_factor, &
+     !$OMP xRout0,xRout1,xRin0,xRin1,xe_dense,xe_dfac,xe_pE,xe_pF,xe_npJ, &
+     !$OMP xe_a1,xe_c11,xe_c12,xe_b3,xe_d31,xe_d32,xe_b4,xe_d41,xe_d42, &
+     !$OMP xe_a5,xe_c51,xe_c52,xe_b7,xe_d71,xe_d72,xe_b8,xe_d81,xe_d82, &
+     !$OMP xe_t1,xe_t2,xe_t3,xe_t4,xe_t5,xe_t6,xe_t7,xe_t8)
      do k=ghosts1+1,M1_imaxradii
         do i=1,number_species_to_evolve
 
@@ -957,163 +970,119 @@ subroutine M1_explicitterms(dts,implicit_factor)
               
            enddo
 
+           ! Inelastic scattering source terms (Shibata et al. 2011): four
+           ! energy-equation and four flux-equation terms per (j, j').  The
+           ! kernels are copied once into arrays contiguous in j' (with the
+           ! 0.5/1.5 factors and, in dense zones, the density suppression
+           ! (5e12/rho)^1.5 applied as before), the j-only factors are taken out
+           ! of the j' loop, the j' loop only computes the terms (vectorizable),
+           ! and a second loop adds them in the original order: same results.
+           ! (See the git history for the comments on nu^3 and the 4 pi.)
+           !Note, I quickly tested the values of these cutoffs.  Turns out,
+           !1e13 works better than 5e12.  It does not lead to instability in
+           !the core but does give better agreement when the neutrinosphere
+           !start climbing in density.  5e13 gives instability in the core
+           !right when rho_c gets to ~few*10^13
+           xe_dense = rho(k).gt.5.0d12*rho_gf
+           if (xe_dense) xe_dfac = (5.0d12*rho_gf/rho(k))**1.5d0
+           do j=1,number_groups
+              do j_prime=1,number_groups
+                 xRout0(j_prime,j) = 0.5d0*ies(k,i,j,j_prime,1)
+                 xRout1(j_prime,j) = 1.5d0*ies(k,i,j,j_prime,2)
+                 xRin0(j_prime,j)  = 0.5d0*ies(k,i,j_prime,j,1)
+                 xRin1(j_prime,j)  = 1.5d0*ies(k,i,j_prime,j,2)
+              enddo
+           enddo
+           if (minval(xRout0).lt.0.0d0) stop "R0out should not be less than 0"
+           if (xe_dense) then
+              xRout0 = xRout0*xe_dfac
+              xRout1 = xRout1*xe_dfac
+              xRin0  = xRin0*xe_dfac
+              xRin1  = xRin1*xe_dfac
+              if (minval(xRout0).lt.0.0d0) stop "R0out should not be less than 0"
+           endif
+           xe_pE = species_factor*implicit_factor*dts*alp2*4.0d0*pi
+           xe_pF = species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi
+           do j_prime=1,number_groups
+              xe_npJ(j_prime) = M1_moment_to_distro_inverse(j_prime)-local_J(j_prime)
+           enddo
+
            do j=1,number_groups !\omega
+              nucubed = M1_moment_to_distro_inverse(j)
+              ! energy equation, j' -> j terms
+              xe_a1  = ((nucubed-local_J(j))*(-local_u(1)*invalp2) - local_H(j,1))
+              xe_c11 = ((nucubed-local_J(j))*local_littleh(1,1)*onethird - &
+                   local_u(1)*(-invalp2)*local_Hdown(j,1) - local_Ltilde(j,1,1))
+              xe_c12 = ((nucubed-local_J(j))*local_littleh(1,2)*onethird - &
+                   local_u(1)*(-invalp2)*local_Hdown(j,2) - local_Ltilde(j,1,2))
+              ! energy equation, j -> j' terms
+              xe_b3  = (JoverE(j)*local_u(1)*(-invalp2)+HoverE(j,1))
+              xe_d31 = (HoverE(j,1)*local_u(1)*(-invalp2) + LoverE(j,1,1))
+              xe_d32 = (HoverE(j,2)*local_u(1)*(-invalp2) + LoverE(j,1,2))
+              xe_b4  = (JoverF(j)*local_u(1)*(-invalp2)+HoverF(j,1))
+              xe_d41 = (HoverF(j,1)*local_u(1)*(-invalp2) + LoverF(j,1,1))
+              xe_d42 = (HoverF(j,2)*local_u(1)*(-invalp2) + LoverF(j,1,2))
+              ! flux equation
+              xe_a5  = ((nucubed-local_J(j))*(local_u(2)*invX2) - local_H(j,2))
+              xe_c51 = ((nucubed-local_J(j))*local_littleh(2,1)*onethird - &
+                   local_u(2)*X2*local_Hdown(j,1) - local_Ltilde(j,2,1))
+              xe_c52 = ((nucubed-local_J(j))*local_littleh(2,2)*onethird - &
+                   local_u(2)*X2*local_Hdown(j,2) - local_Ltilde(j,2,2))
+              xe_b7  = (JoverE(j)*local_u(2)*(invX2)+HoverE(j,2))
+              xe_d71 = (HoverE(j,1)*local_u(2)*invX2 + LoverE(j,2,1))
+              xe_d72 = (HoverE(j,2)*local_u(2)*invX2 + LoverE(j,2,2))
+              xe_b8  = (JoverF(j)*local_u(2)*invX2+HoverF(j,2))
+              xe_d81 = (HoverF(j,1)*local_u(2)*invX2 + LoverF(j,2,1))
+              xe_d82 = (HoverF(j,2)*local_u(2)*invX2 + LoverF(j,2,2))
+
               do j_prime=1,number_groups !\omega^\prime, integrate over this
-                 
-                 !\nu^3 in units of E,F.  If f(fprime)=1,
-                 !nucubed(nucubedprime) = J(Jprime). I do not include
-                 !the 4\pi seen in Shibata et al. (2011) as my
-                 !variables are /srad.  nucubed has the \delta E for
-                 !the bin width in it already, so do the E and J,
-                 !therefore we don't have to worry about any bin
-                 !widths, just add up the individual contributions
-                 
-                 !J should never be bigger than nu3, if it is we are
-                 !over populated, this happens in high velocity,
-                 !degenerate conditions.  It never gets too big.
-                 
-                 !multiply by 4pi because we just integrated over
-                 !incoming neutrino. We only integrated over energy, this
-                 !is integraing over solid angle (which is done kinda,
-                 !but still off by 4\pi)
-
-                 nucubed = M1_moment_to_distro_inverse(j) 
-                 nucubedprime = M1_moment_to_distro_inverse(j_prime)
-
-                 R0out = 0.5d0*ies(k,i,j,j_prime,1)
-                 R1out = 1.5d0*ies(k,i,j,j_prime,2)
-                 if (R0out.lt.0.0d0) stop "R0out should not be less than 0"
-                 R0in = 0.5d0*ies(k,i,j_prime,j,1)
-                 R1in = 1.5d0*ies(k,i,j_prime,j,2)
-                 
-                 !Note, I quickly tested the values of these cutoffs.
-                 !Turns out, 1e13 works better than 5e12.  It does not
-                 !lead to instability in the core but does give better
-                 !agreement when the neutrinosphere start climbing in
-                 !density.  5e13 gives instability in the core right
-                 !when rho_c gets to ~few*10^13
-                 if (rho(k).gt.5.0d12*rho_gf) then
-                    R0out = 0.5d0*ies(k,i,j,j_prime,1)*(5.0d12*rho_gf/rho(k))**1.5d0
-                    R1out = 1.5d0*ies(k,i,j,j_prime,2)*(5.0d12*rho_gf/rho(k))**1.5d0
-                    if (R0out.lt.0.0d0) stop "R0out should not be less than 0"
-                    R0in = 0.5d0*ies(k,i,j_prime,j,1)*(5.0d12*rho_gf/rho(k))**1.5d0
-                    R1in = 1.5d0*ies(k,i,j_prime,j,2)*(5.0d12*rho_gf/rho(k))**1.5d0
-                 endif
-
-                 !implicit terms for j equation for energy density,
-                 !proto j_prime energy density
-                 ies_temp = species_factor*implicit_factor*dts*alp2*4.0d0*pi*( & 
-                      ((nucubed-local_J(j))*(-local_u(1)*invalp2) - &
-                      local_H(j,1))*R0in*JoverE(j_prime) + &
-                      R1in*(HoverE(j_prime,1)*(  &
-                      (nucubed-local_J(j))*local_littleh(1,1)*onethird - &
-                      local_u(1)*(-invalp2)*local_Hdown(j,1) - local_Ltilde(j,1,1)) + &
-                      HoverE(j_prime,2)*(  &
-                      (nucubed-local_J(j))*local_littleh(1,2)*onethird - &
-                      local_u(1)*(-invalp2)*local_Hdown(j,2) - local_Ltilde(j,1,2))) &
+                 xe_t1(j_prime) = xe_pE*( &
+                      xe_a1*xRin0(j_prime,j)*JoverE(j_prime) + &
+                      xRin1(j_prime,j)*(HoverE(j_prime,1)*xe_c11 + HoverE(j_prime,2)*xe_c12) &
                       )*nulibtable_inv_energies(j_prime)
-
-                 ies_sourceterms(j) = ies_sourceterms(j) + ies_temp*M1en_energy(j_prime)
-
-                 !implicit terms for j equation for energy density,
-                 !proto j_prime flux density
-                 ies_temp = species_factor*implicit_factor*dts*alp2*4.0d0*pi*( &
-                      ((nucubed-local_J(j))*(-local_u(1)*invalp2) - &
-                      local_H(j,1))*R0in*JoverF(j_prime) + &
-                      R1in*(HoverF(j_prime,1)*(  &
-                      (nucubed-local_J(j))*local_littleh(1,1)*onethird - &
-                      local_u(1)*(-invalp2)*local_Hdown(j,1) - local_Ltilde(j,1,1)) + &
-                      HoverF(j_prime,2)*(  &
-                      (nucubed-local_J(j))*local_littleh(1,2)*onethird - &
-                      local_u(1)*(-invalp2)*local_Hdown(j,2) - local_Ltilde(j,1,2))) &
+                 xe_t2(j_prime) = xe_pE*( &
+                      xe_a1*xRin0(j_prime,j)*JoverF(j_prime) + &
+                      xRin1(j_prime,j)*(HoverF(j_prime,1)*xe_c11 + HoverF(j_prime,2)*xe_c12) &
                       )*nulibtable_inv_energies(j_prime)
-
-                 ies_sourceterms(j) = ies_sourceterms(j) + &
-                      ies_temp*M1flux_energy(j_prime)
-
-                 !implicit terms for j equation for energy density,
-                 !proto to j energy density
-                 ies_temp = species_factor*implicit_factor*dts*alp2*4.0d0*pi*( &
-                      -R0out*(nucubedprime-local_J(j_prime))* &
-                      (JoverE(j)*local_u(1)*(-invalp2)+HoverE(j,1)) + &
-                      R1out*(local_Hdown(j_prime,1)*(HoverE(j,1)*local_u(1)*(-invalp2) + &
-                      LoverE(j,1,1)) + local_Hdown(j_prime,2)* &
-                      (HoverE(j,2)*local_u(1)*(-invalp2) + LoverE(j,1,2))) &
+                 xe_t3(j_prime) = xe_pE*( &
+                      -xRout0(j_prime,j)*xe_npJ(j_prime)*xe_b3 + &
+                      xRout1(j_prime,j)*(local_Hdown(j_prime,1)*xe_d31 + local_Hdown(j_prime,2)*xe_d32) &
                       )*nulibtable_inv_energies(j_prime)
-
-                 ies_sourceterms(j) = &
-                      ies_sourceterms(j) + ies_temp*M1en_energy(j)
-
-                 !implicit terms for j equation for energy density,
-                 !proto to j flux density
-                 ies_temp = species_factor*implicit_factor*dts*alp2*4.0d0*pi*( &
-                      -R0out*(nucubedprime-local_J(j_prime))* &
-                      (JoverF(j)*local_u(1)*(-invalp2)+HoverF(j,1)) + &
-                      R1out*(local_Hdown(j_prime,1)*(HoverF(j,1)*local_u(1)*(-invalp2) + &
-                      LoverF(j,1,1)) + local_Hdown(j_prime,2)* &
-                      (HoverF(j,2)*local_u(1)*(-invalp2) + LoverF(j,1,2))) &
+                 xe_t4(j_prime) = xe_pE*( &
+                      -xRout0(j_prime,j)*xe_npJ(j_prime)*xe_b4 + &
+                      xRout1(j_prime,j)*(local_Hdown(j_prime,1)*xe_d41 + local_Hdown(j_prime,2)*xe_d42) &
                       )*nulibtable_inv_energies(j_prime)
-                 
-                 ies_sourceterms(j) = ies_sourceterms(j) + ies_temp*M1flux_energy(j)
-
-                 !now these equations are for the evolution of F
-                 !implicit terms for j equation for flux density,
-                 !proto j_prime energy density
-                 ies_temp = species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi*( &
-                      ((nucubed-local_J(j))*(local_u(2)*invX2) - &
-                      local_H(j,2))*R0in*JoverE(j_prime) + &
-                      R1in*(HoverE(j_prime,1)*(  &
-                      (nucubed-local_J(j))*local_littleh(2,1)*onethird - &
-                      local_u(2)*X2*local_Hdown(j,1) - local_Ltilde(j,2,1)) + &
-                      HoverE(j_prime,2)*(  &
-                      (nucubed-local_J(j))*local_littleh(2,2)*onethird - &
-                      local_u(2)*X2*local_Hdown(j,2) - local_Ltilde(j,2,2))) &
+                 xe_t5(j_prime) = xe_pF*( &
+                      xe_a5*xRin0(j_prime,j)*JoverE(j_prime) + &
+                      xRin1(j_prime,j)*(HoverE(j_prime,1)*xe_c51 + HoverE(j_prime,2)*xe_c52) &
                       )*nulibtable_inv_energies(j_prime)
-                 
+                 xe_t6(j_prime) = xe_pF*( &
+                      xe_a5*xRin0(j_prime,j)*JoverF(j_prime) + &
+                      xRin1(j_prime,j)*(HoverF(j_prime,1)*xe_c51 + HoverF(j_prime,2)*xe_c52) &
+                      )*nulibtable_inv_energies(j_prime)
+                 xe_t7(j_prime) = xe_pF*( &
+                      -xRout0(j_prime,j)*xe_npJ(j_prime)*xe_b7 + &
+                      xRout1(j_prime,j)*(local_Hdown(j_prime,1)*xe_d71 + local_Hdown(j_prime,2)*xe_d72) &
+                      )*nulibtable_inv_energies(j_prime)
+                 xe_t8(j_prime) = xe_pF*( &
+                      -xRout0(j_prime,j)*xe_npJ(j_prime)*xe_b8 + &
+                      xRout1(j_prime,j)*(local_Hdown(j_prime,1)*xe_d81 + local_Hdown(j_prime,2)*xe_d82) &
+                      )*nulibtable_inv_energies(j_prime)
+              enddo
+              ! accumulate in the original order (j' ascending)
+              do j_prime=1,number_groups
+                 ies_sourceterms(j) = ies_sourceterms(j) + xe_t1(j_prime)*M1en_energy(j_prime)
+                 ies_sourceterms(j) = ies_sourceterms(j) + xe_t2(j_prime)*M1flux_energy(j_prime)
+                 ies_sourceterms(j) = ies_sourceterms(j) + xe_t3(j_prime)*M1en_energy(j)
+                 ies_sourceterms(j) = ies_sourceterms(j) + xe_t4(j_prime)*M1flux_energy(j)
                  ies_sourceterms(j+number_groups) = &
-                      ies_sourceterms(j+number_groups) + ies_temp*M1en_energy(j_prime)
-
-                 !implicit terms for j equation for flux density,
-                 !proto j_prime flux density
-                 ies_temp = species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi*( &
-                      ((nucubed-local_J(j))*(local_u(2)*invX2) - &
-                      local_H(j,2))*R0in*JoverF(j_prime) + &
-                      R1in*(HoverF(j_prime,1)*(  &
-                      (nucubed-local_J(j))*local_littleh(2,1)*onethird - &
-                      local_u(2)*X2*local_Hdown(j,1) - local_Ltilde(j,2,1)) + &
-                      HoverF(j_prime,2)*(  &
-                      (nucubed-local_J(j))*local_littleh(2,2)*onethird - &
-                      local_u(2)*X2*local_Hdown(j,2) - local_Ltilde(j,2,2))) &
-                      )*nulibtable_inv_energies(j_prime)
-                 
+                      ies_sourceterms(j+number_groups) + xe_t5(j_prime)*M1en_energy(j_prime)
                  ies_sourceterms(j+number_groups) = &
-                      ies_sourceterms(j+number_groups) + ies_temp*M1flux_energy(j_prime)                  
-
-                 !implicit terms for j equation for flux density,
-                 !proto to j energy density
-                 ies_temp = species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi*( &
-                      -R0out*(nucubedprime-local_J(j_prime))* &
-                      (JoverE(j)*local_u(2)*(invX2)+HoverE(j,2)) + &
-                      R1out*(local_Hdown(j_prime,1)*(HoverE(j,1)*local_u(2)*invX2 + &
-                      LoverE(j,2,1)) + local_Hdown(j_prime,2)* &
-                      (HoverE(j,2)*local_u(2)*invX2 + LoverE(j,2,2))) &
-                      )*nulibtable_inv_energies(j_prime)
-                 
+                      ies_sourceterms(j+number_groups) + xe_t6(j_prime)*M1flux_energy(j_prime)
                  ies_sourceterms(j+number_groups) = ies_sourceterms(j+number_groups) + &
-                      ies_temp*M1en_energy(j)
-
-                 !implicit terms for j equation for flux density,
-                 !proto to j flux density
-                 ies_temp = species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi*( &
-                      -R0out*(nucubedprime-local_J(j_prime))* &
-                      (JoverF(j)*local_u(2)*invX2+HoverF(j,2)) + &
-                      R1out*(local_Hdown(j_prime,1)*(HoverF(j,1)*local_u(2)*invX2 + &
-                      LoverF(j,2,1)) + local_Hdown(j_prime,2)* &
-                      (HoverF(j,2)*local_u(2)*invX2 + LoverF(j,2,2))) &
-                      )*nulibtable_inv_energies(j_prime)
-                 
+                      xe_t7(j_prime)*M1en_energy(j)
                  ies_sourceterms(j+number_groups) = ies_sourceterms(j+number_groups) + &
-                      ies_temp*M1flux_energy(j)
+                      xe_t8(j_prime)*M1flux_energy(j)
               enddo
         
               !set cell fluxes, add to existing value
