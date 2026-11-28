@@ -252,6 +252,9 @@ subroutine nulibtable_inelastic_range_species_range_energy2(xtemp,xeta, &
   real*8 :: xeas(eas_n1*eas_n2*(eas_n2+1)/2)
   integer :: index
   real*8 :: energy_conversion = 1.60217733d-6*5.59424238d-55
+  ! detailed-balance factors exp(-(E_out-E_in)/T) for the upper triangle:
+  ! the same for every species and both moments, computed once
+  real*8 :: dbfac(eas_n2,eas_n2)
 
 
   if(size(eas,1).ne.nulibtable_number_species) then
@@ -275,6 +278,14 @@ subroutine nulibtable_inelastic_range_species_range_energy2(xtemp,xeta, &
   if (xleta.lt.nulibtable_logIeta_min) stop "eta below nulib inelastic table minimum eta"
   if (xleta.gt.nulibtable_logIeta_max) stop "eta above nulib inelastic table maximum eta"
 
+  do ing_in=1,nulibtable_number_groups
+     do ing_out=ing_in+1,nulibtable_number_groups
+        dbfac(ing_in,ing_out) = &
+             exp(-(nulibtable_energies(ing_out)-nulibtable_energies(ing_in))/ &
+             (xtemp*energy_conversion))
+     enddo
+  enddo
+
   xeas = 0.0d0
   call intp2d_many_mod(xltemp,xleta,xeas,nulibtable_Itable_Phi0,nulibtable_nItemp, &
        nulibtable_nIeta,eas_n1*eas_n2*(eas_n2+1)/2,nulibtable_logItemp, &
@@ -291,8 +302,7 @@ subroutine nulibtable_inelastic_range_species_range_energy2(xtemp,xeta, &
      do ing_in=1,nulibtable_number_groups
         do ing_out=ing_in+1,nulibtable_number_groups
            eas(ins,ing_in,ing_out,1) =  &
-                exp(-(nulibtable_energies(ing_out)-nulibtable_energies(ing_in))/ &
-                (xtemp*energy_conversion))*eas(ins,ing_out,ing_in,1) !cernohorsky 94
+                dbfac(ing_in,ing_out)*eas(ins,ing_out,ing_in,1) !cernohorsky 94
         enddo
      enddo
   enddo
@@ -314,8 +324,7 @@ subroutine nulibtable_inelastic_range_species_range_energy2(xtemp,xeta, &
      do ing_in=1,nulibtable_number_groups
         do ing_out=ing_in+1,nulibtable_number_groups
            eas(ins,ing_in,ing_out,2) =  &
-                exp(-(nulibtable_energies(ing_out)-nulibtable_energies(ing_in))/ &
-                (xtemp*energy_conversion))*eas(ins,ing_out,ing_in,2) !cernohorsky 94
+                dbfac(ing_in,ing_out)*eas(ins,ing_out,ing_in,2) !cernohorsky 94
         enddo
      enddo
   enddo  
