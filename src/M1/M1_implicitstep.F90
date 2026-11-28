@@ -72,6 +72,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
   real*8 :: h,invalp,invalp2,invX,invX2,X2,alp2,W2,v2,invr,invr2,onev,oneW,onealp,oneX
   real*8 :: local_u(2),local_littleh(2,2),local_uup(2),local_littlehdowndown(2,2)
   real*8 :: local_littlehupup(2,2)
+  real*8 :: ies_loc(number_groups,number_groups,2)
 
   integer :: i,j,k,ii,jj,count,j_prime
   integer :: location(1)
@@ -114,7 +115,8 @@ subroutine M1_implicitstep(dts,implicit_factor)
   !$OMP interface_distroj,xi,FL,dFLdx,calculate_enext,FR,dFRdx,inverse,det,old_RF, &
   !$OMP new_NL_jacobian,new_RF,old_jacobian,oldx,myloc,problem_fixing,problem_zone, &
   !$OMP maxRF,Sr,Stnalpha,Stnum,oneM1en,oneM1flux,oneeddy,Stzone,Srzone,sign_one,pivot, &
-  !$OMP info,trouble_brewing,changedtwice,species_factor,ispecies_factor)
+  !$OMP info,trouble_brewing,changedtwice,species_factor,ispecies_factor,ies_loc) &
+  !$OMP SCHEDULE(dynamic,2)
   do k=ghosts1+1,M1_imaxradii
      do i=1,number_species_to_evolve
         
@@ -324,6 +326,10 @@ subroutine M1_implicitstep(dts,implicit_factor)
            endif
 
         enddo
+
+        ! this zone/species' inelastic kernels, contiguous, copied once per
+        ! solve (ies is radius-fastest, so ies(k,i,:,:,:) is widely strided)
+        if (include_Ielectron_imp) ies_loc(:,:,:) = ies(k,i,:,:,1:2)
 
         !start implicit loop
         stillneedconvergence = .true.
@@ -641,11 +647,11 @@ subroutine M1_implicitstep(dts,implicit_factor)
                     nucubed = M1_moment_to_distro_inverse(j) 
                     nucubedprime = M1_moment_to_distro_inverse(j_prime)
 
-                    R0out = 0.5d0*ies(k,i,j,j_prime,1)
-                    R1out = 1.5d0*ies(k,i,j,j_prime,2)
+                    R0out = 0.5d0*ies_loc(j,j_prime,1)
+                    R1out = 1.5d0*ies_loc(j,j_prime,2)
                     if (R0out.lt.0.0d0) stop "R0out should not be less than 0"
-                    R0in = 0.5d0*ies(k,i,j_prime,j,1)
-                    R1in = 1.5d0*ies(k,i,j_prime,j,2)
+                    R0in = 0.5d0*ies_loc(j_prime,j,1)
+                    R1in = 1.5d0*ies_loc(j_prime,j,2)
 
                     !shibata eq. 4.14, alpha=t , evaluate, time by 4*pi*dt*alp^2 and move to LHS for RF
                     ies_temp = -species_factor*implicit_factor*dts*alp2*4.0d0*pi*( &
@@ -1033,11 +1039,20 @@ subroutine M1_implicitstep(dts,implicit_factor)
            new_NL_jacobian = 0.0d0
            
            if (include_Ielectron_imp.or.include_energycoupling_imp.or.include_epannihil_kernels) then
+              ! inverse is block diagonal (one 2x2 E-F block per group), so
+              ! row j of inverse*NL_jacobian combines only row j and its
+              ! partner jj of NL_jacobian.  Same result as the dense product
+              ! (which only added exact zeros), ~18x less work per iteration.
               do j=1,2*number_groups
-                 do j_prime=1,2*number_groups
-                    new_NL_jacobian(j,j_prime) = sum(inverse(j,:)*NL_jacobian(:,j_prime))
-                 enddo
-                 new_RF(j) = sum(inverse(j,:)*RF(:))
+                 if (j.le.number_groups) then
+                    jj = j+number_groups
+                    new_NL_jacobian(j,:) = inverse(j,j)*NL_jacobian(j,:) + inverse(j,jj)*NL_jacobian(jj,:)
+                    new_RF(j) = inverse(j,j)*RF(j) + inverse(j,jj)*RF(jj)
+                 else
+                    jj = j-number_groups
+                    new_NL_jacobian(j,:) = inverse(j,jj)*NL_jacobian(jj,:) + inverse(j,j)*NL_jacobian(j,:)
+                    new_RF(j) = inverse(j,jj)*RF(jj) + inverse(j,j)*RF(j)
+                 endif
               enddo
            else
               do j=1,number_groups
