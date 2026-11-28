@@ -72,7 +72,16 @@ subroutine M1_implicitstep(dts,implicit_factor)
   real*8 :: h,invalp,invalp2,invX,invX2,X2,alp2,W2,v2,invr,invr2,onev,oneW,onealp,oneX
   real*8 :: local_u(2),local_littleh(2,2),local_uup(2),local_littlehdowndown(2,2)
   real*8 :: local_littlehupup(2,2)
-  real*8 :: ies_loc(number_groups,number_groups,2)
+  ! implicit inelastic block: kernels contiguous in j', j' work arrays and
+  ! the factors that do not depend on j'
+  real*8 :: kRout0(number_groups,number_groups), kRout1(number_groups,number_groups)
+  real*8 :: kRin0(number_groups,number_groups), kRin1(number_groups,number_groups)
+  real*8 :: vt_RF(number_groups), vt_dE(number_groups), vt_dEp(number_groups)
+  real*8 :: vt_dF(number_groups), vt_dFp(number_groups), vnpJp(number_groups)
+  real*8 :: vpre(2), vA(2), vB(2), vCE(2), vDE(2), vCF(2), vDF(2)
+  real*8 :: vLt1(2), vLt2(2), vLE1(2), vLE2(2), vLF1(2), vLF2(2)
+  real*8 :: vnmJ, vJj, vdJdEj, vdJdFj, vHd1, vHd2, vdHE1, vdHE2, vdHF1, vdHF2
+  integer :: ia, ia_ro
 
   integer :: i,j,k,ii,jj,count,j_prime
   integer :: location(1)
@@ -115,7 +124,10 @@ subroutine M1_implicitstep(dts,implicit_factor)
   !$OMP interface_distroj,xi,FL,dFLdx,calculate_enext,FR,dFRdx,inverse,det,old_RF, &
   !$OMP new_NL_jacobian,new_RF,old_jacobian,oldx,myloc,problem_fixing,problem_zone, &
   !$OMP maxRF,Sr,Stnalpha,Stnum,oneM1en,oneM1flux,oneeddy,Stzone,Srzone,sign_one,pivot, &
-  !$OMP info,trouble_brewing,changedtwice,species_factor,ispecies_factor,ies_loc) &
+  !$OMP info,trouble_brewing,changedtwice,species_factor,ispecies_factor, &
+  !$OMP kRout0,kRout1,kRin0,kRin1,vt_RF,vt_dE,vt_dEp,vt_dF,vt_dFp,vnpJp,vpre,vA,vB, &
+  !$OMP vCE,vDE,vCF,vDF,vLt1,vLt2,vLE1,vLE2,vLF1,vLF2,vnmJ,vJj,vdJdEj,vdJdFj, &
+  !$OMP vHd1,vHd2,vdHE1,vdHE2,vdHF1,vdHF2,ia,ia_ro) &
   !$OMP SCHEDULE(dynamic,2)
   do k=ghosts1+1,M1_imaxradii
      do i=1,number_species_to_evolve
@@ -327,9 +339,21 @@ subroutine M1_implicitstep(dts,implicit_factor)
 
         enddo
 
-        ! this zone/species' inelastic kernels, contiguous, copied once per
-        ! solve (ies is radius-fastest, so ies(k,i,:,:,:) is widely strided)
-        if (include_Ielectron_imp) ies_loc(:,:,:) = ies(k,i,:,:,1:2)
+        ! this zone/species' inelastic kernels, copied once per solve into
+        ! arrays contiguous in j' (ies is radius-fastest, so ies(k,i,:,:,:)
+        ! is widely strided), with the 0.5 / 1.5 factors of the moments:
+        !   kRout0(j',j) = R0out(j,j'), kRin0(j',j) = R0in(j,j') = 0.5*ies(j',j,1), ...
+        if (include_Ielectron_imp) then
+           do j=1,number_groups
+              do j_prime=1,number_groups
+                 kRout0(j_prime,j) = 0.5d0*ies(k,i,j,j_prime,1)
+                 kRout1(j_prime,j) = 1.5d0*ies(k,i,j,j_prime,2)
+                 kRin0(j_prime,j)  = 0.5d0*ies(k,i,j_prime,j,1)
+                 kRin1(j_prime,j)  = 1.5d0*ies(k,i,j_prime,j,2)
+              enddo
+           enddo
+           if (minval(kRout0).lt.0.0d0) stop "R0out should not be less than 0"
+        endif
 
         !start implicit loop
         stillneedconvergence = .true.
@@ -623,142 +647,95 @@ subroutine M1_implicitstep(dts,implicit_factor)
 
            !implicit scattering
            if (include_Ielectron_imp) then
+              ! Shibata eq. 4.14 for alpha = t, r: residual RF and the four
+              ! Jacobian entries dS/dE, dS/dE', dS/dF, dS/dF' per (j, j').
+              ! The j' loop only computes the contributions into contiguous
+              ! arrays (vectorizable, no accumulation); the second loop adds
+              ! them in the original order, so the results are unchanged.
+              ! Each term is the original expression with the j-only factors
+              ! (vA..., computed once per j) and the prefactor (vpre) taken
+              ! out in the same order of operations.
+              vpre(1) = species_factor*implicit_factor*dts*alp2*4.0d0*pi
+              vpre(2) = species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi
+              do j_prime=1,number_groups
+                 vnpJp(j_prime) = M1_moment_to_distro_inverse(j_prime)-local_J(j_prime)
+              enddo
               do j=1,number_groups !\omega
-                 do j_prime=1,number_groups !\omega^\prime, integrate over this
+                 nucubed = M1_moment_to_distro_inverse(j)
+                 vnmJ = nucubed-local_J(j)
+                 vJj = local_J(j)
+                 vdJdEj = local_dJdE(j)
+                 vdJdFj = local_dJdF(j)
+                 vHd1 = local_Hdown(j,1); vHd2 = local_Hdown(j,2)
+                 vdHE1 = local_dHdE(j,1); vdHE2 = local_dHdE(j,2)
+                 vdHF1 = local_dHdF(j,1); vdHF2 = local_dHdF(j,2)
+                 do ia=1,2
+                    vA(ia) = (nucubed-local_J(j))*local_uup(ia) - local_H(j,ia)
+                    vB(ia) = local_J(j)*local_uup(ia)+local_H(j,ia)
+                    vCE(ia) = -local_dJdE(j)*local_uup(ia) - local_dHdE(j,ia)
+                    vDE(ia) = local_dJdE(j)*local_uup(ia)+local_dHdE(j,ia)
+                    vCF(ia) = -local_dJdF(j)*local_uup(ia) - local_dHdF(j,ia)
+                    vDF(ia) = local_dJdF(j)*local_uup(ia)+local_dHdF(j,ia)
+                    vLt1(ia) = local_Ltilde(j,ia,1); vLt2(ia) = local_Ltilde(j,ia,2)
+                    vLE1(ia) = local_dLtildedE(j,ia,1); vLE2(ia) = local_dLtildedE(j,ia,2)
+                    vLF1(ia) = local_dLtildedF(j,ia,1); vLF2(ia) = local_dLtildedF(j,ia,2)
+                 enddo
 
-                    !\nu^3 in units of E,F.  If f(or fprime)=1,
-                    !nucubed(or nucubedprime) = J(or Jprime). I do not
-                    !include the 4\pi on the \nu^3 seen in Shibata et
-                    !al. (2011) as my variables are /srad.  nucubed
-                    !has the \delta E for the bin width in it already,
-                    !so do the E and J, therefore we don't have to
-                    !worry about any bin widths, just add up the
-                    !individual contributions
-
-                    !J should never be bigger than nu3, if it is we are
-                    !over populated, this happens in high velocity,
-                    !degenerate conditions.  It never gets too big.
-
-                    !multiply by 4pi because we just integrated over
-                    !incoming neutrino. We only integrated over energy, this
-                    !is integraing over solid angle (which is done kinda,
-                    !but still off by 4\pi)
-
-                    nucubed = M1_moment_to_distro_inverse(j) 
-                    nucubedprime = M1_moment_to_distro_inverse(j_prime)
-
-                    R0out = 0.5d0*ies_loc(j,j_prime,1)
-                    R1out = 1.5d0*ies_loc(j,j_prime,2)
-                    if (R0out.lt.0.0d0) stop "R0out should not be less than 0"
-                    R0in = 0.5d0*ies_loc(j_prime,j,1)
-                    R1in = 1.5d0*ies_loc(j_prime,j,2)
-
-                    !shibata eq. 4.14, alpha=t , evaluate, time by 4*pi*dt*alp^2 and move to LHS for RF
-                    ies_temp = -species_factor*implicit_factor*dts*alp2*4.0d0*pi*( &
-                         ((nucubed-local_J(j))*local_uup(1) - local_H(j,1))*R0in*local_J(j_prime) + &
-                         local_H(j_prime,1)*onethird*((nucubed-local_J(j))*R1in + local_J(j)*R1out) - &
-                         (sum(local_Hdown(j,:)*local_H(j_prime,:))*local_uup(1) + &
-                         sum(local_Ltilde(j,1,:)*local_H(j_prime,:)))*(R1in-R1out) - &
-                         (local_J(j)*local_uup(1)+local_H(j,1))*(nucubedprime-local_J(j_prime))*R0out)* &
-                         nulibtable_inv_energies(j_prime)
-                    RF(j) = RF(j) + ies_temp
-
-                    ies_sourceterms(j) = ies_sourceterms(j) - ies_temp
-
-                    !dStdE
-                    NL_jacobian(j,j) = NL_jacobian(j,j) - species_factor*implicit_factor*dts*alp2*4.0d0*pi*( &
-                         (-local_dJdE(j)*local_uup(1) - local_dHdE(j,1))*R0in*local_J(j_prime) + &
-                         local_H(j_prime,1)*onethird*local_dJdE(j)*(R1out-R1in) - &
-                         (sum(local_Hdown(j_prime,:)*local_dHdE(j,:))*local_uup(1) + &
-                         sum(local_dLtildedE(j,1,:)*local_H(j_prime,:)))*(R1in-R1out) - &
-                         (local_dJdE(j)*local_uup(1)+local_dHdE(j,1))*(nucubedprime-local_J(j_prime))*R0out)* &
-                         nulibtable_inv_energies(j_prime) 
-
-                    !dStdEprime
-                    NL_jacobian(j,j_prime) = NL_jacobian(j,j_prime) - &
-                         species_factor*implicit_factor*dts*alp2*4.0d0*pi*( &
-                         ((nucubed-local_J(j))*local_uup(1) - local_H(j,1))*R0in*local_dJdE(j_prime) + &
-                         local_dHdE(j_prime,1)*onethird*((nucubed-local_J(j))*R1in + local_J(j)*R1out) - &
-                         (sum(local_Hdown(j,:)*local_dHdE(j_prime,:))*local_uup(1) + &
-                         sum(local_Ltilde(j,1,:)*local_dHdE(j_prime,:)))*(R1in-R1out) + &
-                         (local_J(j)*local_uup(1)+local_H(j,1))*local_dJdE(j_prime)*R0out)* &
-                         nulibtable_inv_energies(j_prime)
-                    
-                    !dStdF
-                    NL_jacobian(j,j+number_groups) = NL_jacobian(j,j+number_groups) - &
-                         species_factor*implicit_factor*dts*alp2*4.0d0*pi*( &
-                         (-local_dJdF(j)*local_uup(1) - local_dHdF(j,1))*R0in*local_J(j_prime) + &
-                         local_H(j_prime,1)*onethird*local_dJdF(j)*(R1out-R1in) - &
-                         (sum(local_Hdown(j_prime,:)*local_dHdF(j,:))*local_uup(1) + &
-                         sum(local_dLtildedF(j,1,:)*local_H(j_prime,:)))*(R1in-R1out) - &
-                         (local_dJdF(j)*local_uup(1)+local_dHdF(j,1))*(nucubedprime-local_J(j_prime))*R0out)* &
-                         nulibtable_inv_energies(j_prime) 
-
-                    !dStdFprime
-                    NL_jacobian(j,j_prime+number_groups) = NL_jacobian(j,j_prime+number_groups) - &
-                         species_factor*implicit_factor*dts*alp2*4.0d0*pi*( &
-                         ((nucubed-local_J(j))*local_uup(1) - local_H(j,1))*R0in*local_dJdF(j_prime) + &
-                         local_dHdF(j_prime,1)*onethird*((nucubed-local_J(j))*R1in + local_J(j)*R1out) - &
-                         (sum(local_Hdown(j,:)*local_dHdF(j_prime,:))*local_uup(1) + &
-                         sum(local_Ltilde(j,1,:)*local_dHdF(j_prime,:)))*(R1in-R1out) + &
-                         (local_J(j)*local_uup(1)+local_H(j,1))*local_dJdF(j_prime)*R0out)* &
-                         nulibtable_inv_energies(j_prime)
-
-                    !shibata eq. 4.14, alpha=r , evaluate, time by 4*pi*dt*alp^2 and move to LHS for RF
-                    ies_temp = -species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi*( &
-                         ((nucubed-local_J(j))*local_uup(2) - local_H(j,2))*R0in*local_J(j_prime) + &
-                         local_H(j_prime,2)*onethird*((nucubed-local_J(j))*R1in + local_J(j)*R1out) - &
-                         (sum(local_Hdown(j,:)*local_H(j_prime,:))*local_uup(2) + &
-                         sum(local_Ltilde(j,2,:)*local_H(j_prime,:)))*(R1in-R1out) - &
-                         (local_J(j)*local_uup(2)+local_H(j,2))*(nucubedprime-local_J(j_prime))*R0out)* &
-                         nulibtable_inv_energies(j_prime)
-
-                    RF(j+number_groups) = RF(j+number_groups) + ies_temp
-                    ies_sourceterms(j+number_groups) = ies_sourceterms(j+number_groups) - ies_temp
-
-                    !dSrdE
-                    NL_jacobian(j+number_groups,j) = NL_jacobian(j+number_groups,j) - &
-                         species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi*( &
-                         (-local_dJdE(j)*local_uup(2) - local_dHdE(j,2))*R0in*local_J(j_prime) + &
-                         local_H(j_prime,2)*onethird*local_dJdE(j)*(R1out-R1in) - &
-                         (sum(local_Hdown(j_prime,:)*local_dHdE(j,:))*local_uup(2) + &
-                         sum(local_dLtildedE(j,2,:)*local_H(j_prime,:)))*(R1in-R1out) - &
-                         (local_dJdE(j)*local_uup(2)+local_dHdE(j,2))*(nucubedprime-local_J(j_prime))*R0out)* &
-                         nulibtable_inv_energies(j_prime) 
-                    
-                    !dSrdEprime
-                    NL_jacobian(j+number_groups,j_prime) = NL_jacobian(j+number_groups,j_prime) - &
-                         species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi*( &
-                         ((nucubed-local_J(j))*local_uup(2) - local_H(j,2))*R0in*local_dJdE(j_prime) + &
-                         local_dHdE(j_prime,2)*onethird*((nucubed-local_J(j))*R1in + local_J(j)*R1out) - &
-                         (sum(local_Hdown(j,:)*local_dHdE(j_prime,:))*local_uup(2) + &
-                         sum(local_Ltilde(j,2,:)*local_dHdE(j_prime,:)))*(R1in-R1out) + &
-                         (local_J(j)*local_uup(2)+local_H(j,2))*local_dJdE(j_prime)*R0out)* &
-                         nulibtable_inv_energies(j_prime)                         
-
-                    !dSrdF     
-                    NL_jacobian(j+number_groups,j+number_groups) = &
-                         NL_jacobian(j+number_groups,j+number_groups) - &
-                         species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi*( &
-                         (-local_dJdF(j)*local_uup(2) - local_dHdF(j,2))*R0in*local_J(j_prime) + &
-                         local_H(j_prime,2)*onethird*local_dJdF(j)*(R1out-R1in) - &
-                         (sum(local_Hdown(j_prime,:)*local_dHdF(j,:))*local_uup(2) + &
-                         sum(local_dLtildedF(j,2,:)*local_H(j_prime,:)))*(R1in-R1out) - &
-                         (local_dJdF(j)*local_uup(2)+local_dHdF(j,2))*(nucubedprime-local_J(j_prime))*R0out)* &
-                         nulibtable_inv_energies(j_prime) 
-
-                    
-                    !dSrdFprime
-                    NL_jacobian(j+number_groups,j_prime+number_groups) = &
-                         NL_jacobian(j+number_groups,j_prime+number_groups) - &
-                         species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi*( &
-                         ((nucubed-local_J(j))*local_uup(2) - local_H(j,2))*R0in*local_dJdF(j_prime) + &
-                         local_dHdF(j_prime,2)*onethird*((nucubed-local_J(j))*R1in + local_J(j)*R1out) - &
-                         (sum(local_Hdown(j,:)*local_dHdF(j_prime,:))*local_uup(2) + &
-                         sum(local_Ltilde(j,2,:)*local_dHdF(j_prime,:)))*(R1in-R1out) + &
-                         (local_J(j)*local_uup(2)+local_H(j,2))*local_dJdF(j_prime)*R0out)* &
-                         nulibtable_inv_energies(j_prime)                         
-                    
+                 do ia=1,2
+                    do j_prime=1,number_groups !\omega^\prime, integrate over this
+                       vt_RF(j_prime) = -vpre(ia)*( &
+                            vA(ia)*kRin0(j_prime,j)*local_J(j_prime) + &
+                            local_H(j_prime,ia)*onethird*(vnmJ*kRin1(j_prime,j) + vJj*kRout1(j_prime,j)) - &
+                            ((vHd1*local_H(j_prime,1) + vHd2*local_H(j_prime,2))*local_uup(ia) + &
+                            (vLt1(ia)*local_H(j_prime,1) + vLt2(ia)*local_H(j_prime,2)))* &
+                            (kRin1(j_prime,j)-kRout1(j_prime,j)) - &
+                            vB(ia)*vnpJp(j_prime)*kRout0(j_prime,j))* &
+                            nulibtable_inv_energies(j_prime)
+                       vt_dE(j_prime) = vpre(ia)*( &
+                            vCE(ia)*kRin0(j_prime,j)*local_J(j_prime) + &
+                            local_H(j_prime,ia)*onethird*vdJdEj*(kRout1(j_prime,j)-kRin1(j_prime,j)) - &
+                            ((local_Hdown(j_prime,1)*vdHE1 + local_Hdown(j_prime,2)*vdHE2)*local_uup(ia) + &
+                            (vLE1(ia)*local_H(j_prime,1) + vLE2(ia)*local_H(j_prime,2)))* &
+                            (kRin1(j_prime,j)-kRout1(j_prime,j)) - &
+                            vDE(ia)*vnpJp(j_prime)*kRout0(j_prime,j))* &
+                            nulibtable_inv_energies(j_prime)
+                       vt_dEp(j_prime) = vpre(ia)*( &
+                            vA(ia)*kRin0(j_prime,j)*local_dJdE(j_prime) + &
+                            local_dHdE(j_prime,ia)*onethird*(vnmJ*kRin1(j_prime,j) + vJj*kRout1(j_prime,j)) - &
+                            ((vHd1*local_dHdE(j_prime,1) + vHd2*local_dHdE(j_prime,2))*local_uup(ia) + &
+                            (vLt1(ia)*local_dHdE(j_prime,1) + vLt2(ia)*local_dHdE(j_prime,2)))* &
+                            (kRin1(j_prime,j)-kRout1(j_prime,j)) + &
+                            vB(ia)*local_dJdE(j_prime)*kRout0(j_prime,j))* &
+                            nulibtable_inv_energies(j_prime)
+                       vt_dF(j_prime) = vpre(ia)*( &
+                            vCF(ia)*kRin0(j_prime,j)*local_J(j_prime) + &
+                            local_H(j_prime,ia)*onethird*vdJdFj*(kRout1(j_prime,j)-kRin1(j_prime,j)) - &
+                            ((local_Hdown(j_prime,1)*vdHF1 + local_Hdown(j_prime,2)*vdHF2)*local_uup(ia) + &
+                            (vLF1(ia)*local_H(j_prime,1) + vLF2(ia)*local_H(j_prime,2)))* &
+                            (kRin1(j_prime,j)-kRout1(j_prime,j)) - &
+                            vDF(ia)*vnpJp(j_prime)*kRout0(j_prime,j))* &
+                            nulibtable_inv_energies(j_prime)
+                       vt_dFp(j_prime) = vpre(ia)*( &
+                            vA(ia)*kRin0(j_prime,j)*local_dJdF(j_prime) + &
+                            local_dHdF(j_prime,ia)*onethird*(vnmJ*kRin1(j_prime,j) + vJj*kRout1(j_prime,j)) - &
+                            ((vHd1*local_dHdF(j_prime,1) + vHd2*local_dHdF(j_prime,2))*local_uup(ia) + &
+                            (vLt1(ia)*local_dHdF(j_prime,1) + vLt2(ia)*local_dHdF(j_prime,2)))* &
+                            (kRin1(j_prime,j)-kRout1(j_prime,j)) + &
+                            vB(ia)*local_dJdF(j_prime)*kRout0(j_prime,j))* &
+                            nulibtable_inv_energies(j_prime)
+                    enddo
+                    ! accumulate in the original order (j' ascending)
+                    ia_ro = (ia-1)*number_groups
+                    do j_prime=1,number_groups
+                       RF(j+ia_ro) = RF(j+ia_ro) + vt_RF(j_prime)
+                       ies_sourceterms(j+ia_ro) = ies_sourceterms(j+ia_ro) - vt_RF(j_prime)
+                       NL_jacobian(j+ia_ro,j) = NL_jacobian(j+ia_ro,j) - vt_dE(j_prime)
+                       NL_jacobian(j+ia_ro,j_prime) = NL_jacobian(j+ia_ro,j_prime) - vt_dEp(j_prime)
+                       NL_jacobian(j+ia_ro,j+number_groups) = NL_jacobian(j+ia_ro,j+number_groups) - &
+                            vt_dF(j_prime)
+                       NL_jacobian(j+ia_ro,j_prime+number_groups) = &
+                            NL_jacobian(j+ia_ro,j_prime+number_groups) - vt_dFp(j_prime)
+                    enddo
                  enddo
                  ies_sourceterm(k,i,j,1) = ies_sourceterms(j)/(implicit_factor*dts*alp2)
                  ies_sourceterm(k,i,j,2) = ies_sourceterms(j+number_groups)/(implicit_factor*dts*X2)
