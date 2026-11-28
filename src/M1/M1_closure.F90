@@ -18,6 +18,8 @@ subroutine M1_closure
   real*8 :: littlehupdown(2,2),Tupmunu(2,2)
   real*8 :: localJ,H2,Hup(2),Kthick(2,2),Kthin(2,2),Kup(2,2)
   real*8 :: ff2,ff3,ff4,chi,oldprrguess
+  real*8 :: ait_x0, ait_x1, ait_d, ait_xa   ! Aitken acceleration of the fixed point
+  integer :: ait_n
   real*8 :: Lthin,Lthick,Luprrr,Ldownfupfr
   real*8 :: Wuprrr,Wdownfupfr
 
@@ -47,7 +49,7 @@ subroutine M1_closure
   !$OMP PARALLEL DO PRIVATE(alp2,onealp,invalp,invalp2,X2,oneX,invX,invX2,W2, &
   !$OMP oneW,v2,onev,udown,littlehupdown,h,i,j,oneM1en,oneM1flux,oneM1eddy_guess, &
   !$OMP err,count,Tupmunu,localJ,Hup,Kup,ii,jj,H2,ff2,ff3,ff4,chi,Kthin,Kthick,oldprrguess, &
-  !$OMP Lthin,Lthick,Luprrr,Ldownfupfr,Wuprrr,Wdownfupfr)
+  !$OMP Lthin,Lthick,Luprrr,Ldownfupfr,Wuprrr,Wdownfupfr,ait_x0,ait_x1,ait_d,ait_xa,ait_n)
   do k=ghosts1+1,M1_imaxradii
 
      !constants to help that only depend on spatial zone
@@ -124,6 +126,7 @@ subroutine M1_closure
           
               !begin iteration, in future do this with a NR
               count = 0
+              ait_n = 0
               Tupmunu(1,1) = oneM1en*invalp2
               Tupmunu(1,2) = oneM1flux*invX2*invalp
               Tupmunu(2,1) = Tupmunu(1,2)
@@ -208,6 +211,25 @@ subroutine M1_closure
                  
                  oldprrguess = oneM1eddy_guess
                  oneM1eddy_guess = Tupmunu(2,2)*X2*X2/oneM1en
+
+                 ! Aitken: with x0 -> x1 -> x2 = G(x1) of the fixed point,
+                 ! extrapolate x2 - (x2-x1)^2/(x2-2x1+x0); keep it only if
+                 ! positive and not a wild jump, then restart the history
+                 ait_n = ait_n + 1
+                 if (ait_n.eq.1) then
+                    ait_x0 = oldprrguess
+                 else if (ait_n.eq.2) then
+                    ait_x1 = oldprrguess
+                    ait_d = oneM1eddy_guess - 2.0d0*ait_x1 + ait_x0
+                    if (ait_d.ne.0.0d0 .and. count.lt.900) then
+                       ait_xa = oneM1eddy_guess - (oneM1eddy_guess-ait_x1)**2/ait_d
+                       if (ait_xa.gt.0.0d0 .and. &
+                            abs(ait_xa-oneM1eddy_guess).lt.10.0d0*abs(oneM1eddy_guess-ait_x1)) then
+                          oneM1eddy_guess = ait_xa
+                       endif
+                    endif
+                    ait_n = 0
+                 endif
 
                  if (oneM1eddy_guess.ne.oneM1eddy_guess) then
                     write(*,*) "eddy is Nan",Tupmunu(2,2),localJ,Hup(2),Kup(2,2),Kthin(2,2),Kthick(2,2),chi
