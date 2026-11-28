@@ -82,6 +82,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
   real*8 :: vLt1(2), vLt2(2), vLE1(2), vLE2(2), vLF1(2), vLF2(2)
   real*8 :: vnmJ, vJj, vdJdEj, vdJdFj, vHd1, vHd2, vdHE1, vdHE2, vdHF1, vdHF2
   integer :: ia, ia_ro
+  real*8 :: unc_det, unc_r1, unc_r2   ! uncoupled 2x2 solves
   ! modified Newton (coupled case): LU of the preconditioned Jacobian and the
   ! block preconditioner kept from the last refresh
   logical :: mn_active, mn_use, mn_have_lu, mn_refresh, mn_force
@@ -134,7 +135,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
   !$OMP info,trouble_brewing,changedtwice,species_factor,ispecies_factor, &
   !$OMP kRout0,kRout1,kRin0,kRin1,vt_RF,vt_dE,vt_dEp,vt_dF,vt_dFp,vnpJp,vpre,vA,vB, &
   !$OMP vCE,vDE,vCF,vDF,vLt1,vLt2,vLE1,vLE2,vLF1,vLF2,vnmJ,vJj,vdJdEj,vdJdFj, &
-  !$OMP vHd1,vHd2,vdHE1,vdHE2,vdHF1,vdHF2,ia,ia_ro, &
+  !$OMP vHd1,vHd2,vdHE1,vdHE2,vdHF1,vdHF2,ia,ia_ro,unc_det,unc_r1,unc_r2, &
   !$OMP mn_use,mn_have_lu,mn_refresh,mn_force,mn_frozen,mn_piv,mn_lu,mn_inv,mn_upd,mn_prevupd) &
   !$OMP SCHEDULE(dynamic,2)
   do k=ghosts1+1,M1_imaxradii
@@ -1115,7 +1116,19 @@ subroutine M1_implicitstep(dts,implicit_factor)
               endif
               call dgetrs('N',2*number_groups,1,mn_lu,2*number_groups,mn_piv,RF,2*number_groups,info)
            else
-              call dgesv(2*number_groups,1,NL_jacobian,2*number_groups,pivot,RF,2*number_groups,info)
+              ! Uncoupled case (energy coupling, inelastic scattering and pair
+              ! kernels explicit): the Jacobian has only each group's 2x2 E-F
+              ! block, so the (preconditioned) system splits into
+              ! number_groups independent 2x2 systems; solve them directly
+              ! instead of a dense LU of the whole matrix.
+              do j=1,number_groups
+                 jj = j+number_groups
+                 unc_det = NL_jacobian(j,j)*NL_jacobian(jj,jj) - NL_jacobian(j,jj)*NL_jacobian(jj,j)
+                 unc_r1 = RF(j)
+                 unc_r2 = RF(jj)
+                 RF(j)  = (NL_jacobian(jj,jj)*unc_r1 - NL_jacobian(j,jj)*unc_r2)/unc_det
+                 RF(jj) = (NL_jacobian(j,j)*unc_r2 - NL_jacobian(jj,j)*unc_r1)/unc_det
+              enddo
            endif
 #else
            stop "You need to have matrix inversion software" 
