@@ -113,8 +113,8 @@ subroutine handle_output
      stop
   endif
   
-  if (time.ge.tend) then
-     write(*,*) "Done! :-) tend reached"
+  if (time.ge.tend .or. minval(alp(ghosts1+1:n1-ghosts1)).lt.alp_stop .or. rho(ghosts1+1)/rho_gf.gt.rhoc_stop) then
+     write(*,*) "Done! :-) tend, alp_stop or rhoc_stop reached", time, minval(alp(ghosts1+1:n1-ghosts1)), rho(ghosts1+1)/rho_gf
 #ifdef HAVE_HDF5_OUTPUT
         call output_all_HDF5(1)  ! Grid output - opens/closes files for each variable
         call hdf5_increment_output_counter()

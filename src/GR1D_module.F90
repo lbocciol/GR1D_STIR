@@ -73,6 +73,8 @@ module GR1D_module
 
   real*8 tend
   real*8 tend_wallclock
+  ! optional ends of a run (staged collapse): minimum lapse below alp_stop, central density above rhoc_stop [g/cc]
+  real*8 :: alp_stop = 0.0d0, rhoc_stop = 1.0d99
   
   real*8 cffac
   real*8 cffac_original

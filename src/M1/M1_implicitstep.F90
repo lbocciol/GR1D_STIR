@@ -97,6 +97,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
   logical :: nothappenyet1,nothappenyet2,stillneedconvergence
   logical :: problem_fixing,trouble_brewing,changedtwice
   logical, save :: first_empty = .true.   ! shared by all threads: only touched inside the critical section below
+  integer :: fixlev(number_groups)   ! repairs applied to each energy group in this zone
   integer :: problem_zone
   integer :: myloc(1)
   real*8 :: maxRF
@@ -106,6 +107,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
   problem_zone = 0
   trouble_brewing = .false.
   changedtwice = .false.
+  fixlev = 0
 
   press_nu = 0.0d0
   energy_nu = 0.0d0
@@ -133,7 +135,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
   !$OMP interface_distroj,xi,FL,dFLdx,calculate_enext,FR,dFRdx,inverse,det,old_RF, &
   !$OMP new_NL_jacobian,new_RF,old_jacobian,oldx,myloc,problem_fixing,problem_zone, &
   !$OMP maxRF,Sr,Stnalpha,Stnum,oneM1en,oneM1flux,oneeddy,Stzone,Srzone,sign_one,pivot, &
-  !$OMP info,trouble_brewing,changedtwice,species_factor,ispecies_factor, &
+  !$OMP info,trouble_brewing,changedtwice,fixlev,species_factor,ispecies_factor, &
   !$OMP kRout0,kRout1,kRin0,kRin1,vt_RF,vt_dE,vt_dEp,vt_dF,vt_dFp,vnpJp,vpre,vA,vB, &
   !$OMP vCE,vDE,vCF,vDF,vLt1,vLt2,vLE1,vLE2,vLF1,vLF2,vnmJ,vJj,vdJdEj,vdJdFj, &
   !$OMP vHd1,vHd2,vdHE1,vdHE2,vdHF1,vdHF2,ia,ia_ro,unc_det,unc_r1,unc_r2, &
@@ -186,6 +188,12 @@ subroutine M1_implicitstep(dts,implicit_factor)
         !these do not need to be calculated each iteration
         sourceS = 0.0d0
         sourceG = 0.0d0           
+        ! private copies are undefined on entry to the parallel loop: reset per zone and species
+        fixlev = 0
+        problem_fixing = .false.
+        trouble_brewing = .false.
+        changedtwice = .false.
+        problem_zone = 0
         h = (1.0d0+eps(k)+press(k)/rho(k))
 
         if (GR) then
@@ -1214,7 +1222,13 @@ subroutine M1_implicitstep(dts,implicit_factor)
                        nothappenyet2 = .false.
                     endif
 
-                    if (changedtwice) then
+                    ! The repair is counted per group. With flags shared by all groups a zone with three
+                    ! negative groups stopped before its second repair was ever tried. That happens when
+                    ! the explicit flux takes more than the zone holds (B + q_old < 0) in every group, in
+                    ! a transparent central zone that receives radiation from its neighbours.
+                    if (fixlev(j).ge.2) then
+                       write(*,*) "zone, species, group, q_old, B, C, D:", k,i,j,q_M1_old(k,i,j,1), &
+                            B_M1(k,i,j,1),C_M1(k,i,j,1),D_M1(k,i,j,1)
                        stop "changed twice, must work unless explicit scattering is bad"
                     endif
 
@@ -1223,25 +1237,22 @@ subroutine M1_implicitstep(dts,implicit_factor)
                     !large, you can end up sending too much flux up in
                     !energy then is in the bin (hence, why we are
                     !here) Solution, make energy coupling term implicit.
-                    if (j.le.3) then
+                    if (j.lt.number_groups-4) then
 
                        !first time in here, try making energy coupling implcit
-                       if (.not.trouble_brewing) then
-                          sourceG(problem_zone,3) = q_M1_old(k,i,problem_zone,1) + &
+                       if (fixlev(j).eq.0) then
+                          sourceG(j,3) = q_M1_old(k,i,j,1) + &
                                B_M1(k,i,j,1) + D_M1(k,i,j,1)
-                          sourceG(problem_zone,1) = sourceG(problem_zone,1) - &
-                               C_M1(k,i,problem_zone,1)/q_M1_old(k,i,problem_zone,1)
+                          sourceG(j,1) = sourceG(j,1) - &
+                               C_M1(k,i,j,1)/q_M1_old(k,i,j,1)
+                       else
+                          !second time in here, make flux implicit
+                          sourceG(j,3) = q_M1_old(k,i,j,1)
+                          sourceG(j,1) = sourceG(j,1) - &
+                               ( D_M1(k,i,j,1) + B_M1(k,i,j,1) )/q_M1_old(k,i,j,1)
                        endif
-                       
-                       !second time in here, make flux implicit
-                       if (trouble_brewing) then
-                          sourceG(problem_zone,3) = q_M1_old(k,i,problem_zone,1)
-                          sourceG(problem_zone,1) = sourceG(problem_zone,1) - &
-                               ( D_M1(k,i,j,1) + B_M1(k,i,j,1) )/q_M1_old(k,i,problem_zone,1)
-                          changedtwice = .true.
-                       endif
-
-                       trouble_brewing = .true.
+                       fixlev(j) = fixlev(j) + 1
+                       if (j.le.3) trouble_brewing = .true.
                     else if (j.ge.number_groups-4) then
                        !sometimes the highest energy bin want to send
                        !out more energy flux than it has, fix that!
@@ -1321,6 +1332,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
         problem_fixing = .false.
         trouble_brewing = .false.
         changedtwice = .false.
+        fixlev = 0
         problem_zone = 0
 
         !set and check new neutrino variables.

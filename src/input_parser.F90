@@ -64,6 +64,8 @@ subroutine input_parser
   call get_integer_parameter('ntmax',ntmax)
   call get_double_parameter('tend',tend)
   call get_double_parameter('tend_wallclock',tend_wallclock)
+  if(parameter_exists('alp_stop')) call get_double_parameter('alp_stop',alp_stop)
+  if(parameter_exists('rhoc_stop')) call get_double_parameter('rhoc_stop',rhoc_stop)
   if (initial_data.eq.'Collapse') then
      call get_logical_parameter('vs_mass',vs_mass)
      call get_logical_parameter('small_output',small_output)
