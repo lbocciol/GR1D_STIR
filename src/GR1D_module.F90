@@ -174,6 +174,8 @@ module GR1D_module
   real*8,allocatable,save :: lambda_mlt(:), shear(:), diss(:), buoy(:)
   ! specific turbulent energy removed by the masks in Brunt_Vaisala; returned to the gas in Step
   real*8,allocatable,save :: dK_turb_mask(:)
+  ! v_t/Lambda_diss, for the dissipation time-step limit
+  real*8,allocatable,save :: turb_rate(:)
   ! PNS only: Ledoux gradients averaged over a window bv_window*Lambda, blended in
   ! by density between rho_pns_1 and rho_pns_2 (cgs); omega2_BV_local is the
   ! unaveraged value (output)

@@ -192,6 +192,7 @@ subroutine initialize_arrays
      diss(:) = 0.0d0
      buoy(:) = 0.0d0
      dK_turb_mask(:) = 0.0d0
+     turb_rate(:) = 0.0d0
      omega2_BV_local(:) = 0.0d0
   endif
   

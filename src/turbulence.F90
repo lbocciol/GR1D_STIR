@@ -45,12 +45,13 @@ subroutine turbulence_sources
    ! dissipation goes to the gas, production is paid by the gas.
    use GR1D_module, only: x1, GR, v_turb, omega2_BV, v1, v, &
      alpha_turb, dphidr, press, rho, n1, ghosts1, turb_source, &
-     alp, X, shear, diss, buoy, sqrt_gamma, ishock, c_turb, turb_production
+     alp, X, shear, diss, buoy, sqrt_gamma, ishock, c_turb, turb_production, &
+     length_gf, turb_rate
    use Grad_module
    implicit none
 
    integer i
-   real*8 Lambda_mix, w_prod, w_bd, geo
+   real*8 Lambda_mix, Lambda_diss, w_prod, w_bd, geo
    real*8 vel(n1), v_grad(n1)
 
    ! one velocity: v in GR, v1 in Newtonian
@@ -73,7 +74,13 @@ subroutine turbulence_sources
       else
          shear(i) = 0.0d0
       endif
-      diss(i) = v_turb(i)**3 / Lambda_mix
+      ! stable layers: dissipation length limited to v_t/sqrt(-omega^2)
+      ! (Sasaki & Takiwaki 2024, eq. 20)
+      Lambda_diss = Lambda_mix
+      if (omega2_BV(i) .lt. 0.0d0 .and. v_turb(i) .gt. 0.0d0) &
+           Lambda_diss = max(min(Lambda_mix, v_turb(i)/sqrt(-omega2_BV(i))), 1.0d-10*length_gf)
+      diss(i) = v_turb(i)**3 / Lambda_diss
+      turb_rate(i) = v_turb(i) / Lambda_diss
       buoy(i) = v_turb(i) * omega2_BV(i) * Lambda_mix
 
       ! metric weights: production carries the flux weight alpha/X (it is the

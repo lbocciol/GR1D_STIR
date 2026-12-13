@@ -68,6 +68,13 @@ subroutine SetTimeStep
      endif
   enddo
 
+  ! explicit turbulent dissipation: dt <= 1/2 Lambda_diss/v_t
+  if (activate_turbulence) then
+     do i=ghosts1+1, n1-ghosts1
+        if (turb_rate(i).gt.0.0d0) dtnew = min(dtnew, 0.5d0/turb_rate(i))
+     enddo
+  endif
+
   ! if not adaptive, set time step dt
   dt = min(dt_reduction_factor*cffac*dtnew,1.05d0*dtp)
   
