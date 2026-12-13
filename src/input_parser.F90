@@ -271,6 +271,10 @@ subroutine input_parser
         if (geometry.ne.2) stop "Turbulence in 1D?"
         call get_double_parameter('alpha_turb',alpha_turb)
         call get_double_parameter('tpb_for_turbulence',tpb_for_turbulence)
+        if (parameter_exists('c_turb')) call get_double_parameter('c_turb',c_turb)
+        if (c_turb.le.0.0d0 .or. c_turb.gt.1.0d0) stop "c_turb must be in (0,1]"
+        if (parameter_exists('turb_production')) call get_integer_parameter('turb_production',turb_production)
+        if (turb_production.ne.0 .and. turb_production.ne.1) stop "turb_production must be 0 or 1"
         ! PNS only, optional: non-local (window-averaged) BV gradients
         if (parameter_exists('pns_bv_average')) &
              call get_logical_parameter('pns_bv_average',pns_bv_average)

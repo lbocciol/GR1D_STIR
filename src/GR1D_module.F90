@@ -177,6 +177,12 @@ module GR1D_module
   ! PNS only: Ledoux gradients averaged over a window bv_window*Lambda, blended in
   ! by density between rho_pns_1 and rho_pns_2 (cgs); omega2_BV_local is the
   ! unaveraged value (output)
+  ! stress closure: P_t = rho R_rr = rho v_t^2, rho (R_tt + R_pp) = (1-c)/c P_t
+  ! (c = 1/3 isotropic, c = 1/2 R_rr = 2 R_tt); sets the geometric momentum source
+  ! and the production term (docs/STIR_master_dev.tex)
+  real*8 :: c_turb = 0.5d0
+  ! 1: production -K [dv/dr + (1-c)/c v/r], paid by the gas; 0: no production
+  integer :: turb_production = 1
   logical :: pns_bv_average = .false.
   real*8 :: bv_window = 1.0d0, rho_pns_1 = 1.0d11, rho_pns_2 = 1.0d12
   integer :: bv_kernel = 0   ! 0: top-hat of width bv_window*Lambda, 1: triangle of half-width bv_window*Lambda

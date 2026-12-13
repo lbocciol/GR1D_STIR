@@ -41,36 +41,62 @@ end subroutine turb_diff_terms
 
 subroutine turbulence_sources
 
-   use GR1D_module, only: x1, GR, v_turb, omega2_BV, v1, &
+   ! docs/STIR_master_dev.tex, Secs. 2-3. Buoyancy is free (not paid by the gas),
+   ! dissipation goes to the gas, production is paid by the gas.
+   use GR1D_module, only: x1, GR, v_turb, omega2_BV, v1, v, &
      alpha_turb, dphidr, press, rho, n1, ghosts1, turb_source, &
-     alp, X, shear, diss, buoy, sqrt_gamma, ishock
+     alp, X, shear, diss, buoy, sqrt_gamma, ishock, c_turb, turb_production
    use Grad_module
    implicit none
 
    integer i
-   real*8 Lambda_mix
-   real*8 v_grad(n1)
-   
-   v_grad = Gradient_5pts(v1,x1)
-   
-   !Implement the calculation of the diffusion terms
+   real*8 Lambda_mix, w_prod, w_bd, geo
+   real*8 vel(n1), v_grad(n1)
+
+   ! one velocity: v in GR, v1 in Newtonian
+   if (GR) then
+      vel = v
+   else
+      vel = v1
+   endif
+   v_grad = Gradient_5pts(vel,x1)
+   ! tangential stress over radial stress, (R_tt + R_pp)/R_rr
+   geo = (1.0d0 - c_turb)/c_turb
+
    do i=ghosts1+1,n1-ghosts1
       Lambda_mix = alpha_turb * press(i)/(rho(i)*dphidr(i))
       Lambda_mix = min(Lambda_mix, x1(i))
- 
-      shear(i) = - v_turb(i)**2 * v_grad(i)
+
+      ! production -[R_rr dv/dr + (R_tt + R_pp) v/r] per unit mass
+      if (turb_production.eq.1) then
+         shear(i) = - v_turb(i)**2 * (v_grad(i) + geo*vel(i)/x1(i))
+      else
+         shear(i) = 0.0d0
+      endif
       diss(i) = v_turb(i)**3 / Lambda_mix
       buoy(i) = v_turb(i) * omega2_BV(i) * Lambda_mix
 
-      turb_source(i,3) = rho(i) * diss(i)
-      turb_source(i,6) = rho(i)* (shear(i) + buoy(i) - diss(i))
-
+      ! metric weights: production carries the flux weight alpha/X (it is the
+      ! P_t work done through the fluxes), buoyancy and dissipation alpha X
       if (GR) then
-          turb_source(i,3) = alp(i)*X(i)*turb_source(i,3)
-          turb_source(i,6) = alp(i)*X(i)*turb_source(i,6)
+         w_prod = alp(i)/X(i)
+         w_bd   = alp(i)*X(i)
       else
-          turb_source(i,3) = sqrt_gamma(i)*turb_source(i,3)
-          turb_source(i,6) = sqrt_gamma(i)*turb_source(i,6)
+         w_prod = sqrt_gamma(i)
+         w_bd   = sqrt_gamma(i)
+      endif
+
+      turb_source(i,6) = w_prod*rho(i)*shear(i) + w_bd*rho(i)*(buoy(i) - diss(i))
+      ! the gas gets the dissipation and pays for the production (the flux P_t v
+      ! already gives it that work); the buoyancy is free
+      turb_source(i,3) = w_bd*rho(i)*diss(i) - w_prod*rho(i)*shear(i)
+
+      ! geometric momentum source of the tangential stresses, rho (R_tt + R_pp)/r,
+      ! as the gas term 2 alpha P/(X r) in press_sources
+      if (GR) then
+         turb_source(i,2) = geo*rho(i)*v_turb(i)**2 * alp(i)/(X(i)*x1(i))
+      else
+         turb_source(i,2) = geo*rho(i)*v_turb(i)**2 * sqrt_gamma(i)/x1(i)
       endif
    enddo
  
