@@ -102,11 +102,12 @@ subroutine flux_differences_hlle
         endif
       
         if(activate_turbulence) then
-           fluxl(i,2) = fluxl(i,2) + qp(i,6)
-           fluxl(i,3) = fluxl(i,3) + qp(i,6)*vp(i)
+           ! P_t = rho v_t^2 is a scalar flux term like pressp (no X W)
+           fluxl(i,2) = fluxl(i,2) + rhop(i)*v_turbp(i)**2
+           fluxl(i,3) = fluxl(i,3) + rhop(i)*v_turbp(i)**2*vp(i)
            
-           fluxr(i,2) = fluxr(i,2) + qm(i+1,6)
-           fluxr(i,3) = fluxr(i,3) + qm(i+1,6)*vm(i+1) 
+           fluxr(i,2) = fluxr(i,2) + rhom(i+1)*v_turbm(i+1)**2
+           fluxr(i,3) = fluxr(i,3) + rhom(i+1)*v_turbm(i+1)**2*vm(i+1) 
            
            fluxl(i,6) = qp(i,6)*vp(i)
            fluxr(i,6) = qm(i+1,6)*vm(i+1)

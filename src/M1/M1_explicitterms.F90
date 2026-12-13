@@ -393,7 +393,8 @@ subroutine M1_explicitterms(dts,implicit_factor)
                  grad_Enu = (M1en_space(k+1) - M1en_space(k))/(x1(k+1) - x1(k))
                  D_nu_turb = alpha_turb_nu * v_turbp(k) * Lambda_mixp
                  diffusive_turb_flux = - D_nu_turb * grad_Enu
-                 ! what happens with GR???? Probably nothing
+                 ! GR metric factor, as for the ordinary diffusive flux
+                 if (GR) diffusive_turb_flux = diffusive_turb_flux/X(k)**2
               endif
 
               if (a_asym.eq.1.0d0) diffusive_turb_flux = 0.0d0

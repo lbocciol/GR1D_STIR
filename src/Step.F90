@@ -65,6 +65,13 @@ subroutine Step(dts)
   !set up conserved variables
   call prim2con
 
+  ! turbulent energy removed by the Brunt_Vaisala masks goes back to the gas
+  if (activate_turbulence) then
+     do i=ghosts1+1,n1-ghosts1
+        q(i,3) = q(i,3) + q(i,1)*dK_turb_mask(i)
+     enddo
+  endif
+
   !GR, do not need sqrt_gamma
   if (GR) then
      q_hat(:,:) = q(:,:)
@@ -181,6 +188,8 @@ subroutine Step(dts)
                         + turb_source(i,6))
 				  ! Sometimes v_turb**2 can become negative, which is not physical	
                   if (q_hat(i,6) .lt. 0.d0) then
+                      ! the energy taken by the floor comes from the gas
+                      q_hat(i,3) = q_hat(i,3) + q_hat(i,6)
                       q_hat(i,6) = 0.0d0
                   endif
            enddo
@@ -227,6 +236,8 @@ subroutine Step(dts)
                        + dts * (- flux_diff(i,6) + turb_source(i,6)))/alpha_rk
 				  ! Sometimes v_turb**2 can become negative, which is not physical	
                   if (q_hat(i,6) .lt. 0.d0) then
+                      ! the energy taken by the floor comes from the gas
+                      q_hat(i,3) = q_hat(i,3) + q_hat(i,6)
                       q_hat(i,6) = 0.0d0
                   endif
            enddo
@@ -271,6 +282,8 @@ subroutine Step(dts)
                        + turb_source(i,6)))/3.0d0
 				  ! Sometimes v_turb**2 can become negative, which is not physical	
                   if (q_hat(i,6) .lt. 0.d0) then
+                      ! the energy taken by the floor comes from the gas
+                      q_hat(i,3) = q_hat(i,3) + q_hat(i,6)
                       q_hat(i,6) = 0.0d0
                   endif
            enddo

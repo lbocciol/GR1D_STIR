@@ -172,6 +172,8 @@ module GR1D_module
 
   real*8,allocatable,save :: turb_source(:,:)
   real*8,allocatable,save :: lambda_mlt(:), shear(:), diss(:), buoy(:)
+  ! specific turbulent energy removed by the masks in Brunt_Vaisala; returned to the gas in Step
+  real*8,allocatable,save :: dK_turb_mask(:)
   real*8,parameter :: alpha_turb_e  = 1.0d0/6.0d0
   real*8,parameter :: alpha_turb_ye = 1.0d0/6.0d0
   real*8,parameter :: alpha_turb_K  = 1.0d0/6.0d0
