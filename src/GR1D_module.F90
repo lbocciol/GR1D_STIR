@@ -174,6 +174,13 @@ module GR1D_module
   real*8,allocatable,save :: lambda_mlt(:), shear(:), diss(:), buoy(:)
   ! specific turbulent energy removed by the masks in Brunt_Vaisala; returned to the gas in Step
   real*8,allocatable,save :: dK_turb_mask(:)
+  ! PNS only: Ledoux gradients averaged over a window bv_window*Lambda, blended in
+  ! by density between rho_pns_1 and rho_pns_2 (cgs); omega2_BV_local is the
+  ! unaveraged value (output)
+  logical :: pns_bv_average = .false.
+  real*8 :: bv_window = 1.0d0, rho_pns_1 = 1.0d11, rho_pns_2 = 1.0d12
+  integer :: bv_kernel = 0   ! 0: top-hat of width bv_window*Lambda, 1: triangle of half-width bv_window*Lambda
+  real*8,allocatable,save :: omega2_BV_local(:)
   real*8,parameter :: alpha_turb_e  = 1.0d0/6.0d0
   real*8,parameter :: alpha_turb_ye = 1.0d0/6.0d0
   real*8,parameter :: alpha_turb_K  = 1.0d0/6.0d0

@@ -271,6 +271,16 @@ subroutine input_parser
         if (geometry.ne.2) stop "Turbulence in 1D?"
         call get_double_parameter('alpha_turb',alpha_turb)
         call get_double_parameter('tpb_for_turbulence',tpb_for_turbulence)
+        ! PNS only, optional: non-local (window-averaged) BV gradients
+        if (parameter_exists('pns_bv_average')) &
+             call get_logical_parameter('pns_bv_average',pns_bv_average)
+        if (parameter_exists('bv_window')) call get_double_parameter('bv_window',bv_window)
+        if (parameter_exists('rho_pns_1')) call get_double_parameter('rho_pns_1',rho_pns_1)
+        if (parameter_exists('rho_pns_2')) call get_double_parameter('rho_pns_2',rho_pns_2)
+        if (parameter_exists('bv_kernel')) call get_integer_parameter('bv_kernel',bv_kernel)
+        if (pns_bv_average .and. (bv_window.le.0.0d0 .or. rho_pns_1.ge.rho_pns_2)) &
+             stop "pns_bv_average: need bv_window > 0 and rho_pns_1 < rho_pns_2"
+        if (bv_kernel.ne.0 .and. bv_kernel.ne.1) stop "bv_kernel must be 0 (top-hat) or 1 (triangle)"
      endif
   endif
      

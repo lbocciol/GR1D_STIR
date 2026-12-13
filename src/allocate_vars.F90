@@ -39,6 +39,7 @@ subroutine allocate_vars
      allocate(diss(n1))
      allocate(buoy(n1))
      allocate(dK_turb_mask(n1))
+     allocate(omega2_BV_local(n1))
   endif
 
   allocate(v(n1))
