@@ -182,14 +182,16 @@ subroutine Brunt_Vaisala(dts)
    
    do i=ghosts1+1,n1-ghosts1
        
+      ! one velocity: v and dv/dr in GR, v1 and dv1/dr in Newtonian runs
+      ! (the sign of the advective term is as in Couch et al. 2020, under review)
       if (GR) then
           h = 1.0d0 + eps(i) + press(i)/rho(i)
           
           omega2_BV(i) = alp(i)**2/(rho(i)*h*X(i)**2)* &
-                (dphidr(i) - v1(i)* v_grad(i)) * &
+                (dphidr(i) - v(i)* v_grad(i)) * &
                 (rho_grad(i) - press_grad(i)/cs2(i))
       else
-          omega2_BV(i) = (dphidr(i) - v(i)* v_grad(i))/rho(i)* &
+          omega2_BV(i) = (dphidr(i) - v1(i)* v_grad(i))/rho(i)* &
                 (rho_grad(i) - press_grad(i)/cs2(i))
       endif
 
@@ -198,10 +200,10 @@ subroutine Brunt_Vaisala(dts)
          if (w_pns(i) .gt. 0.0d0) then
             if (GR) then
                omega2_BV(i) = alp(i)**2/(rho(i)*h*X(i)**2)* &
-                    (dphidr(i) - v1(i)* v_grad(i)) * &
+                    (dphidr(i) - v(i)* v_grad(i)) * &
                     (rho_grad_e(i) - press_grad_e(i)/cs2(i))
             else
-               omega2_BV(i) = (dphidr(i) - v(i)* v_grad(i))/rho(i)* &
+               omega2_BV(i) = (dphidr(i) - v1(i)* v_grad(i))/rho(i)* &
                     (rho_grad_e(i) - press_grad_e(i)/cs2(i))
             endif
          endif
