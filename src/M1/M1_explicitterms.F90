@@ -388,7 +388,7 @@ subroutine M1_explicitterms(dts,implicit_factor)
                  diffusive_turb_flux = 0.0d0
              else
                  Lambda_mixp = alpha_turb * pressp(k) / (rhop(k) * dphidr(k))
-                 Lambda_mixp = min(Lambda_mixp,x1(k))
+                 if (lambda_cap_r) Lambda_mixp = min(Lambda_mixp,x1(k))
 
                  grad_Enu = (M1en_space(k+1) - M1en_space(k))/(x1(k+1) - x1(k))
                  D_nu_turb = alpha_turb_nu * v_turbp(k) * Lambda_mixp

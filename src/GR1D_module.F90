@@ -190,10 +190,18 @@ module GR1D_module
   real*8 :: bv_average_tpb = 0.0d0   ! averaging starts this long after bounce (s)
   integer :: bv_kernel = 0   ! 0: top-hat of width bv_window*Lambda, 1: triangle of half-width bv_window*Lambda
   real*8,allocatable,save :: omega2_BV_local(:)
-  real*8,parameter :: alpha_turb_e  = 1.0d0/6.0d0
-  real*8,parameter :: alpha_turb_ye = 1.0d0/6.0d0
-  real*8,parameter :: alpha_turb_K  = 1.0d0/6.0d0
-  real*8,parameter :: alpha_turb_nu = 1.0d0/6.0d0
+  ! diffusion coefficients D_u = alpha_turb_u v_t Lambda (runtime parameters)
+  real*8 :: alpha_turb_e  = 1.0d0/6.0d0
+  real*8 :: alpha_turb_ye = 1.0d0/6.0d0
+  real*8 :: alpha_turb_K  = 1.0d0/6.0d0
+  real*8 :: alpha_turb_nu = 1.0d0/6.0d0
+  ! buoyancy source (and seed) off where rho > rho_buoy_max (cgs);
+  ! Sasaki & Takiwaki 2024 use 1e11 (no PNS convection)
+  real*8 :: rho_buoy_max = 1.0d99
+  ! omega^2 with |g_eff| (Sasaki & Takiwaki 2024, eq. 15) instead of signed g_eff
+  logical :: bv_abs_geff = .false.
+  ! cap the mixing length at r, Lambda = min(alpha H_P, r)
+  logical :: lambda_cap_r = .true.
 
   !testcases variables
   integer :: shocktube_problem

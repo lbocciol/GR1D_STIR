@@ -283,6 +283,15 @@ subroutine input_parser
         if (parameter_exists('rho_pns_2')) call get_double_parameter('rho_pns_2',rho_pns_2)
         if (parameter_exists('bv_kernel')) call get_integer_parameter('bv_kernel',bv_kernel)
         if (parameter_exists('bv_average_tpb')) call get_double_parameter('bv_average_tpb',bv_average_tpb)
+        if (parameter_exists('alpha_turb_e'))  call get_double_parameter('alpha_turb_e',alpha_turb_e)
+        if (parameter_exists('alpha_turb_ye')) call get_double_parameter('alpha_turb_ye',alpha_turb_ye)
+        if (parameter_exists('alpha_turb_K'))  call get_double_parameter('alpha_turb_K',alpha_turb_K)
+        if (parameter_exists('alpha_turb_nu')) call get_double_parameter('alpha_turb_nu',alpha_turb_nu)
+        if (alpha_turb_e.lt.0.0d0 .or. alpha_turb_ye.lt.0.0d0 .or. alpha_turb_K.lt.0.0d0 .or. &
+             alpha_turb_nu.lt.0.0d0) stop "alpha_turb_e/ye/K/nu must be >= 0"
+        if (parameter_exists('rho_buoy_max')) call get_double_parameter('rho_buoy_max',rho_buoy_max)
+        if (parameter_exists('bv_abs_geff')) call get_logical_parameter('bv_abs_geff',bv_abs_geff)
+        if (parameter_exists('lambda_cap_r')) call get_logical_parameter('lambda_cap_r',lambda_cap_r)
         if (bv_average_tpb.lt.0.0d0) stop "bv_average_tpb must be >= 0"
         if (pns_bv_average .and. (bv_window.le.0.0d0 .or. rho_pns_1.ge.rho_pns_2)) &
              stop "pns_bv_average: need bv_window > 0 and rho_pns_1 < rho_pns_2"

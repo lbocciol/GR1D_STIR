@@ -4,7 +4,7 @@ subroutine turb_diff_terms
    use GR1D_module, only: x1, eps, ye, v_turb, alpha_turb, &
      alpha_turb_K, alpha_turb_e, alpha_turb_ye, dphidr, rhop, &
      pressp, v_turbp, qp, diff_term_eps, diff_term_ye, &
-     diff_term_K, n1, ghosts1, rho, GR, Xp
+     diff_term_K, n1, ghosts1, rho, GR, Xp, lambda_cap_r
    use Grad_module
    implicit none
 
@@ -21,7 +21,7 @@ subroutine turb_diff_terms
    !Implement the calculation of the diffusion terms
    do i=ghosts1+1,n1-ghosts1
       Lambda_mixp = alpha_turb * pressp(i) / (rhop(i) * dphidr(i))
-      Lambda_mixp = min(Lambda_mixp,x1(i))
+      if (lambda_cap_r) Lambda_mixp = min(Lambda_mixp,x1(i))
       
       ! Calculate diffusion coefficients as given in Couch et al. 2020 eqs. 29-31
       D_turb_eps = alpha_turb_e * v_turbp(i) * Lambda_mixp
@@ -46,7 +46,7 @@ subroutine turbulence_sources
    use GR1D_module, only: x1, GR, v_turb, omega2_BV, v1, v, &
      alpha_turb, dphidr, press, rho, n1, ghosts1, turb_source, &
      alp, X, shear, diss, buoy, sqrt_gamma, ishock, c_turb, turb_production, &
-     length_gf, turb_rate
+     length_gf, turb_rate, lambda_cap_r, rho_buoy_max, rho_gf
    use Grad_module
    implicit none
 
@@ -66,7 +66,7 @@ subroutine turbulence_sources
 
    do i=ghosts1+1,n1-ghosts1
       Lambda_mix = alpha_turb * press(i)/(rho(i)*dphidr(i))
-      Lambda_mix = min(Lambda_mix, x1(i))
+      if (lambda_cap_r) Lambda_mix = min(Lambda_mix, x1(i))
 
       ! production -[R_rr dv/dr + (R_tt + R_pp) v/r] per unit mass
       if (turb_production.eq.1) then
@@ -82,6 +82,7 @@ subroutine turbulence_sources
       diss(i) = v_turb(i)**3 / Lambda_diss
       turb_rate(i) = v_turb(i) / Lambda_diss
       buoy(i) = v_turb(i) * omega2_BV(i) * Lambda_mix
+      if (rho(i) .gt. rho_buoy_max*rho_gf) buoy(i) = 0.0d0
 
       ! metric weights: production carries the flux weight alpha/X (it is the
       ! P_t work done through the fluxes), buoyancy and dissipation alpha X
@@ -115,7 +116,8 @@ subroutine Brunt_Vaisala(dts)
      alpha_turb, Lambda_MLT, v1, v, dphidr, press, rho, eps, cs2, &
      n1, ghosts1, alp, X, ishock, length_gf, &
      pns_bv_average, bv_window, rho_pns_1, rho_pns_2, rho_gf, bounce, omega2_BV_local, &
-     bv_kernel, dK_turb_mask, bv_average_tpb, time, t_bounce
+     bv_kernel, dK_turb_mask, bv_average_tpb, time, t_bounce, &
+     bv_abs_geff, lambda_cap_r, rho_buoy_max
    use Grad_module
    implicit none
    
@@ -195,10 +197,10 @@ subroutine Brunt_Vaisala(dts)
           h = 1.0d0 + eps(i) + press(i)/rho(i)
           
           omega2_BV(i) = alp(i)**2/(rho(i)*h*X(i)**2)* &
-                (dphidr(i) - v(i)* v_grad(i)) * &
+                merge(abs(dphidr(i) - v(i)*v_grad(i)), dphidr(i) - v(i)*v_grad(i), bv_abs_geff) * &
                 (rho_grad(i) - press_grad(i)/cs2(i))
       else
-          omega2_BV(i) = (dphidr(i) - v1(i)* v_grad(i))/rho(i)* &
+          omega2_BV(i) = merge(abs(dphidr(i) - v1(i)*v_grad(i)), dphidr(i) - v1(i)*v_grad(i), bv_abs_geff)/rho(i)* &
                 (rho_grad(i) - press_grad(i)/cs2(i))
       endif
 
@@ -207,10 +209,10 @@ subroutine Brunt_Vaisala(dts)
          if (w_pns(i) .gt. 0.0d0) then
             if (GR) then
                omega2_BV(i) = alp(i)**2/(rho(i)*h*X(i)**2)* &
-                    (dphidr(i) - v(i)* v_grad(i)) * &
+                    merge(abs(dphidr(i) - v(i)*v_grad(i)), dphidr(i) - v(i)*v_grad(i), bv_abs_geff) * &
                     (rho_grad_e(i) - press_grad_e(i)/cs2(i))
             else
-               omega2_BV(i) = (dphidr(i) - v1(i)* v_grad(i))/rho(i)* &
+               omega2_BV(i) = merge(abs(dphidr(i) - v1(i)*v_grad(i)), dphidr(i) - v1(i)*v_grad(i), bv_abs_geff)/rho(i)* &
                     (rho_grad_e(i) - press_grad_e(i)/cs2(i))
             endif
          endif
@@ -218,11 +220,11 @@ subroutine Brunt_Vaisala(dts)
       
       H_P = press(i)/(rho(i)*dphidr(i))
       Lambda_mix = alpha_turb * H_P
-      Lambda_mix = min(Lambda_mix,x1(i))
+      if (lambda_cap_r) Lambda_mix = min(Lambda_mix,x1(i))
 
       Lambda_MLT(i) = Lambda_mix !store for ouptut
 
-      if (omega2_BV(i) .gt. 0.0d0) then
+      if (omega2_BV(i) .gt. 0.0d0 .and. rho(i) .le. rho_buoy_max*rho_gf) then
           v_turb_seed = dts*omega2_BV(i)*Lambda_mix
           v_turb(i) = max(v_turb(i),v_turb_seed)
       endif
