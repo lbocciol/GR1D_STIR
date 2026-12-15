@@ -282,6 +282,8 @@ subroutine input_parser
         if (parameter_exists('rho_pns_1')) call get_double_parameter('rho_pns_1',rho_pns_1)
         if (parameter_exists('rho_pns_2')) call get_double_parameter('rho_pns_2',rho_pns_2)
         if (parameter_exists('bv_kernel')) call get_integer_parameter('bv_kernel',bv_kernel)
+        if (parameter_exists('bv_average_tpb')) call get_double_parameter('bv_average_tpb',bv_average_tpb)
+        if (bv_average_tpb.lt.0.0d0) stop "bv_average_tpb must be >= 0"
         if (pns_bv_average .and. (bv_window.le.0.0d0 .or. rho_pns_1.ge.rho_pns_2)) &
              stop "pns_bv_average: need bv_window > 0 and rho_pns_1 < rho_pns_2"
         if (bv_kernel.ne.0 .and. bv_kernel.ne.1) stop "bv_kernel must be 0 (top-hat) or 1 (triangle)"

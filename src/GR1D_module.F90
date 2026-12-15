@@ -187,6 +187,7 @@ module GR1D_module
   integer :: turb_production = 1
   logical :: pns_bv_average = .false.
   real*8 :: bv_window = 1.0d0, rho_pns_1 = 1.0d11, rho_pns_2 = 1.0d12
+  real*8 :: bv_average_tpb = 0.0d0   ! averaging starts this long after bounce (s)
   integer :: bv_kernel = 0   ! 0: top-hat of width bv_window*Lambda, 1: triangle of half-width bv_window*Lambda
   real*8,allocatable,save :: omega2_BV_local(:)
   real*8,parameter :: alpha_turb_e  = 1.0d0/6.0d0

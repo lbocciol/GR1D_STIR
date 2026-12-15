@@ -115,7 +115,7 @@ subroutine Brunt_Vaisala(dts)
      alpha_turb, Lambda_MLT, v1, v, dphidr, press, rho, eps, cs2, &
      n1, ghosts1, alp, X, ishock, length_gf, &
      pns_bv_average, bv_window, rho_pns_1, rho_pns_2, rho_gf, bounce, omega2_BV_local, &
-     bv_kernel, dK_turb_mask
+     bv_kernel, dK_turb_mask, bv_average_tpb, time, t_bounce
    use Grad_module
    implicit none
    
@@ -145,7 +145,7 @@ subroutine Brunt_Vaisala(dts)
 
    ! PNS only: gradients across a window bv_window*Lambda, blended in by density
    w_pns(:) = 0.0d0
-   if (pns_bv_average .and. bounce) then
+   if (pns_bv_average .and. bounce .and. time.ge.t_bounce+bv_average_tpb) then
       if (GR) then
          frho = rho(:)*(1.0d0 + eps(:))
       else
