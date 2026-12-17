@@ -303,9 +303,9 @@ subroutine restart_output_h5
      cerror = cerror + error
 
      call h5screate_simple_f(rank, dims1, dspace_id, error)
-     call h5dcreate_f(file_id, "dt_reduction_factor", H5T_NATIVE_INTEGER,&
+     call h5dcreate_f(file_id, "dt_reduction_factor", H5T_NATIVE_DOUBLE,&
           & dspace_id, dset_id, error)
-     call h5dwrite_f(dset_id, H5T_NATIVE_INTEGER, dt_reduction_factor, dims1,&
+     call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, dt_reduction_factor, dims1,&
           & error)
      call h5dclose_f(dset_id, error)
      call h5sclose_f(dspace_id, error)
@@ -713,7 +713,12 @@ subroutine restart_init_h5
 
   integer :: tint, dtint, tdumpint, tmsint
   real*8 :: ttemp
-  
+
+  logical :: dtred_exists
+  integer :: dtred_class, k
+  integer(HID_T) :: dtred_type
+  integer(8), parameter :: low32 = int(z'FFFFFFFF',8)
+
   integer error,rank,cerror
   integer(HID_T) file_id,dset_id,dspace_id,aspace_id,attr_id
   integer(HID_T) atype_id,i,j
@@ -922,6 +927,36 @@ subroutine restart_init_h5
      cerror = cerror + error
 
      if (ibuffer.ne.number_eas) stop "You have a different number of eas variables than restart file"
+
+     ! dt_reduction_factor (cut by 0.9 at each "ye seems unstable" warning near BH formation) must
+     ! survive a restart, or dt jumps back up and ye runs below the table. Dumps written before this
+     ! fix stored the real*8 as a 32-bit integer, i.e. only the low 32 bits of the double (little
+     ! endian); since the factor is always 0.9**k, k is found from those bits.
+     call h5lexists_f(file_id,"dt_reduction_factor",dtred_exists,error)
+     if (dtred_exists) then
+        call h5dopen_f(file_id,"dt_reduction_factor",dset_id,error)
+        call h5dget_type_f(dset_id,dtred_type,error)
+        call h5tget_class_f(dtred_type,dtred_class,error)
+        call h5tclose_f(dtred_type,error)
+        if (dtred_class.eq.H5T_FLOAT_F) then
+           call h5dread_f(dset_id,H5T_NATIVE_DOUBLE,dt_reduction_factor,dims1,error)
+        else
+           call h5dread_f(dset_id,H5T_NATIVE_INTEGER,ibuffer,dims1,error)
+           ttemp = 1.0d0
+           do k=0,3000
+              if (iand(transfer(ttemp,0_8),low32).eq.iand(int(ibuffer,8),low32)) exit
+              ttemp = ttemp*0.9d0
+           enddo
+           if (k.gt.3000) then
+              write(*,*) "Restart: old integer dt_reduction_factor not of the form 0.9**k, using 1"
+              ttemp = 1.0d0
+           endif
+           dt_reduction_factor = ttemp
+        endif
+        call h5dclose_f(dset_id,error)
+        cerror = cerror + error
+        write(*,*) "Restart: dt_reduction_factor = ", dt_reduction_factor
+     endif
 
   endif
 
