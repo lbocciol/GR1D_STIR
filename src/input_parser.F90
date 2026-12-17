@@ -392,12 +392,16 @@ contains
    implicit none
    character*(*) parname
    character*(200) line_string
-   integer i,j
+   integer i,j,k
 
    parameter_exists = .false.
    open(unit=27,file=input_file,status='unknown')
    do
       read(27,'(a)',end=19) line_string
+      ! tabs to blanks: trim/adjustl only strip blanks, so 'name<TAB>= value' would not match
+      do k=1,len(line_string)
+         if (line_string(k:k).eq.achar(9)) line_string(k:k) = ' '
+      enddo
       i = index(line_string,'=')
       j = index(line_string,'#')
       if (i.eq.0.or.j.eq.1) cycle
