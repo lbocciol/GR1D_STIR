@@ -98,10 +98,23 @@ subroutine M1_implicitstep(dts,implicit_factor)
   logical :: problem_fixing,trouble_brewing,changedtwice
   logical, save :: first_empty = .true.   ! shared by all threads: only touched inside the critical section below
   integer :: fixlev(number_groups)   ! repairs applied to each energy group in this zone
+  logical :: empty_fixed             ! no convergence only in empty groups: their old values were kept
+  integer :: empty_first             ! lowest such group
+  logical, save :: first_empty_kept = .true.   ! shared by all threads: only touched inside a critical section
   integer :: problem_zone
   integer :: myloc(1)
   real*8 :: maxRF
   real*8 :: t1, t2
+
+  interface
+     subroutine check_and_fix_empty_bins(ng, x, RF, Eold, Fold, tol, ratio, fixed, jfirst)
+       integer, intent(in) :: ng
+       real*8, intent(inout) :: x(2*ng)
+       real*8, intent(in) :: RF(2*ng), Eold(ng), Fold(ng), tol, ratio
+       logical, intent(out) :: fixed
+       integer, intent(out) :: jfirst
+     end subroutine check_and_fix_empty_bins
+  end interface
 
   problem_fixing = .false.
   problem_zone = 0
@@ -135,7 +148,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
   !$OMP interface_distroj,xi,FL,dFLdx,calculate_enext,FR,dFRdx,inverse,det,old_RF, &
   !$OMP new_NL_jacobian,new_RF,old_jacobian,oldx,myloc,problem_fixing,problem_zone, &
   !$OMP maxRF,Sr,Stnalpha,Stnum,oneM1en,oneM1flux,oneeddy,Stzone,Srzone,sign_one,pivot, &
-  !$OMP info,trouble_brewing,changedtwice,fixlev,species_factor,ispecies_factor, &
+  !$OMP info,trouble_brewing,changedtwice,fixlev,empty_fixed,empty_first,species_factor,ispecies_factor, &
   !$OMP kRout0,kRout1,kRin0,kRin1,vt_RF,vt_dE,vt_dEp,vt_dF,vt_dFp,vnpJp,vpre,vA,vB, &
   !$OMP vCE,vDE,vCF,vDF,vLt1,vLt2,vLE1,vLE2,vLF1,vLF2,vnmJ,vJj,vdJdEj,vdJdFj, &
   !$OMP vHd1,vHd2,vdHE1,vdHE2,vdHF1,vdHF2,ia,ia_ro,unc_det,unc_r1,unc_r2, &
@@ -1317,8 +1330,22 @@ subroutine M1_implicitstep(dts,implicit_factor)
               write(*,*) "warning, low tolerance after 100 iterations", k,nt,i
               stillneedconvergence = .false.
            else if (count.gt.100.and.maxval(abs(RF)).gt.1.0d-5) then
-              write(*,*) "warning, no tolerance after 100 iterations", k
-              stop
+              ! a group far below the one beneath it (e.g. E ~ 1e-59, the next lower ~ 1e-35) cannot meet the
+              ! relative residual (RF = RF/NLsolve_x); if only such groups are left, keep their old values
+              call check_and_fix_empty_bins(number_groups, NLsolve_x, RF, q_M1_old(k,i,:,1), &
+                   q_M1_old(k,i,:,2), 1.0d-5, 1.0d-10, empty_fixed, empty_first)
+              if (empty_fixed) then
+                 !$OMP CRITICAL (m1_empty_kept)
+                 if (first_empty_kept.or.mod(nt,100).eq.0) write(*,*) &
+                      "do_implicit_step: no convergence only in empty groups, old values kept (zone, species, from group, nt)", &
+                      k,i,empty_first,nt
+                 first_empty_kept = .false.
+                 !$OMP END CRITICAL (m1_empty_kept)
+                 stillneedconvergence = .false.
+              else
+                 write(*,*) "warning, no tolerance after 100 iterations", k
+                 stop
+              endif
 
               !it could be that the explicit flux calculation is
               !strongly balenced by a geometric source term (at or
@@ -1459,3 +1486,56 @@ subroutine M1_implicitstep(dts,implicit_factor)
   timer_M1_imp = timer_M1_imp + (t2 - t1)
 
 end subroutine M1_implicitstep
+
+! ******************************************************************
+
+subroutine check_and_fix_empty_bins(ng, x, RF, Eold, Fold, tol, ratio, fixed, jfirst)
+
+  ! Called when the implicit M1 solve of one zone and species has not converged after 100 iterations.
+  ! An energy group j (j >= 2) is empty if its start-of-step energy and flux are both more than 1/ratio
+  ! below the start-of-step energy of group j-1 (absolute values, the flux can be negative). Such a group
+  ! cannot meet the relative residual RF = RF/x when its flux hovers around zero.
+  ! fixed = .true. if every residual above tol (or NaN) belongs to an empty group: those groups then get
+  ! their start-of-step energy and flux back in x. These already passed the end-of-step checks of the
+  ! previous step (E > 0, |F| <= E), and the matter coupling is computed from the final x afterwards.
+  ! Otherwise fixed = .false. and x is unchanged. jfirst = lowest group whose old values were kept.
+
+  implicit none
+  integer, intent(in) :: ng
+  real*8, intent(inout) :: x(2*ng)              ! Newton iterate: E(1:ng), F(1:ng)
+  real*8, intent(in) :: RF(2*ng)                ! relative residuals
+  real*8, intent(in) :: Eold(ng), Fold(ng)      ! start-of-step energy and flux of each group
+  real*8, intent(in) :: tol, ratio
+  logical, intent(out) :: fixed
+  integer, intent(out) :: jfirst
+
+  logical :: empty(ng), bad(ng)
+  integer :: j, m
+
+  empty = .false.
+  do j=2,ng
+     empty(j) = abs(Eold(j)).lt.ratio*abs(Eold(j-1)) .and. abs(Fold(j)).lt.ratio*abs(Eold(j-1))
+  enddo
+
+  bad = .false.
+  do m=1,2*ng
+     if (.not.(abs(RF(m)).le.tol)) then   ! also catches NaN
+        j = m
+        if (m.gt.ng) j = m-ng
+        bad(j) = .true.
+     endif
+  enddo
+
+  fixed = any(bad) .and. all(empty .or. .not.bad)
+  jfirst = 0
+  if (.not.fixed) return
+
+  do j=ng,1,-1
+     if (bad(j)) then
+        x(j) = Eold(j)
+        x(j+ng) = Fold(j)
+        jfirst = j
+     endif
+  enddo
+
+end subroutine check_and_fix_empty_bins
