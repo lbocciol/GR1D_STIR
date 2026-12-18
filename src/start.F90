@@ -11,10 +11,14 @@ subroutine start
 #endif
   implicit none
 
-  character(len=128) cpstring
-  character(len=128) rmstring
+  character(len=1024) cpstring
+  character(len=1024) rmstring
   logical :: outdirthere
   integer :: num_args
+#ifdef HAVE_HDF5_OUTPUT
+  character(len=256) :: rfile
+  logical :: restart_in_outdir, xg_there, dat_there
+#endif
 
   num_args = command_argument_count()
   if ( num_args .eq. 0 ) then
@@ -72,6 +76,39 @@ subroutine start
      stop "Aborting!"
   endif
 
+#ifdef HAVE_HDF5_OUTPUT
+  ! restart from a file in the output directory: keep the directory and append to xg.h5/dat.h5
+  ! (cut back to the restart time once it is read, see hdf5_truncate_after). The file name is
+  ! looked up in outdir, so relative and absolute paths both work
+  restart_in_outdir = .false.
+  if (do_restart) then
+     rfile = trim(adjustl(restart_file_name))
+     inquire(file=trim(adjustl(outdir))//"/"//trim(rfile(index(rfile,'/',back=.true.)+1:)), &
+          exist=restart_in_outdir)
+  endif
+
+  if (restart_in_outdir) then
+     inquire(file=trim(adjustl(outdir))//"/xg.h5",exist=xg_there)
+     inquire(file=trim(adjustl(outdir))//"/dat.h5",exist=dat_there)
+     if (xg_there .and. dat_there) then
+        hdf5_append_mode = .true.
+        write(*,*) "Restart file is in the output directory: not wiping it, appending to xg.h5 and dat.h5"
+     else if (xg_there .or. dat_there) then
+        write(*,*) "*** Restart in the output directory, but only one of xg.h5 and dat.h5 is there"
+        write(*,*) trim(adjustl(outdir))
+        stop "Aborting!"
+     else
+        write(*,*) "Restart file is in the output directory: not wiping it, new xg.h5 and dat.h5"
+     endif
+     ! a finished run's marker would be stale
+     rmstring="rm -f "//trim(adjustl(outdir))//"/done"
+     call system(rmstring)
+     ! keep the parameter file of the first run
+     cpstring="cp "//trim(adjustl(input_file))//" "//trim(adjustl(outdir)) &
+          //"/parameters.restart"
+     call system(cpstring)
+  else
+#endif
   ! wipe output directory
   rmstring="rm -rf "//trim(adjustl(outdir))//"/*"
   call system(rmstring)
@@ -79,6 +116,9 @@ subroutine start
   cpstring="cp "//trim(adjustl(input_file))//" "//trim(adjustl(outdir)) &
       //"/parameters"
   call system(cpstring)
+#ifdef HAVE_HDF5_OUTPUT
+  endif
+#endif
 
 #ifdef HAVE_HDF5_OUTPUT
   write(*,*) "Initializing HDF5 output"
@@ -145,6 +185,10 @@ subroutine start
   if (do_restart) then
      write(*,*) "Doing restart: ", restart_file_name
      call restart_init_h5
+#ifdef HAVE_HDF5_OUTPUT
+     ! drop what the old run wrote after the restart time
+     if (hdf5_append_mode) call hdf5_truncate_after(time, bounce, t_bounce)
+#endif
      !warning, this will adjust out put times
      if (force_restart_output) then
         tdump_restart = time+dtout_restart

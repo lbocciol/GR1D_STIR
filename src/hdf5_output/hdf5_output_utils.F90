@@ -33,6 +33,9 @@ module hdf5_output_utils
   public :: hdf5_close_xg_file
   public :: hdf5_open_dat_file
   public :: hdf5_close_dat_file
+  public :: hdf5_truncate_after
+  public :: hdf5_skip_output
+  public :: hdf5_append_mode
   
   ! Module variables
   character(len=1024), save :: xg_file_path = ""
@@ -46,6 +49,13 @@ module hdf5_output_utils
   integer(HID_T), save :: dat_scalars_group_id = -1
   logical, save :: xg_file_open = .false.
   logical, save :: dat_file_open = .false.
+
+  ! Restart into the output directory: keep xg.h5/dat.h5 and append to them (set in start.F90).
+  ! hdf5_truncate_after cuts them back to the restart time and sets the time of the last output
+  ! left in each file; output_all_HDF5 then skips outputs not later than it (hdf5_skip_output)
+  logical, save :: hdf5_append_mode = .false.
+  real(kind=8), save :: t_last_xg = -huge(1.0d0)
+  real(kind=8), save :: t_last_dat = -huge(1.0d0)
   
   ! Compression settings (GZIP removed - using regular HDF5 files)
   ! integer, parameter :: GZIP_LEVEL = 4
@@ -202,6 +212,7 @@ contains
     integer :: error
     integer(HID_T) :: file_id, dset_id, dspace_id, dcpl_id
     integer(HSIZE_T) :: dims(1)
+    logical :: exists
     
     ! Open file
     call h5fopen_f(trim(xg_file_path), H5F_ACC_RDWR_F, file_id, error)
@@ -209,6 +220,10 @@ contains
       write(*,*) "ERROR: Failed to open xg.h5 for writing"
       return
     endif
+
+    ! Written again (restart into the output directory, bounce after a restart): replace it
+    call h5lexists_f(file_id, trim(varname), exists, error)
+    if (exists) call h5ldelete_f(file_id, trim(varname), error)
     
     dims(1) = n1
     
@@ -646,7 +661,21 @@ contains
    use GR1D_module
     ! Initialize HDF5 library
     call hdf5_initialize()
-    
+
+    xg_file_path = trim(adjustl(outdir))//"/xg.h5"
+    dat_file_path = trim(adjustl(outdir))//"/dat.h5"
+
+    if (hdf5_append_mode) then
+      ! restart into the output directory: keep the files (cut back to the restart time later,
+      ! in hdf5_truncate_after), their metadata is already there
+      call hdf5_check_xg_layout()
+      write(*,*) "HDF5 output: appending to the existing files"
+      write(*,*) "  Grid output: ", trim(adjustl(xg_file_path))
+      write(*,*) "  Scalar output: ", trim(adjustl(dat_file_path))
+      call hdf5_finalize()
+      return
+    endif
+
     ! Create output files
     call hdf5_create_output_files(outdir)
     
@@ -660,11 +689,248 @@ contains
     call hdf5_write_xg_layout()
 
     write(*,*) "HDF5 output initialized successfully"
-    write(*,*) "  Grid output: ", trim(adjustl(dat_file_path))
-    write(*,*) "  Scalar output: ", trim(adjustl(xg_file_path))
+    write(*,*) "  Grid output: ", trim(adjustl(xg_file_path))
+    write(*,*) "  Scalar output: ", trim(adjustl(dat_file_path))
     
     call hdf5_finalize()
 
   end subroutine hdf5_output_init
+
+  subroutine hdf5_check_xg_layout()
+    !! Stop unless xg.h5 has the layout written by this version (only that one can be appended to)
+    integer :: error, layout
+    integer(HID_T) :: file_id, gid, aid
+    logical :: exists
+
+    call h5fopen_f(trim(xg_file_path), H5F_ACC_RDONLY_F, file_id, error)
+    if (error /= 0) stop "hdf5_check_xg_layout: cannot open xg.h5"
+    layout = 1   ! no xg_layout attribute: layout 1
+    call h5lexists_f(file_id, "metadata", exists, error)
+    if (exists) then
+      call h5gopen_f(file_id, "/metadata", gid, error)
+      call h5aexists_f(gid, "xg_layout", exists, error)
+      if (exists) then
+        call h5aopen_f(gid, "xg_layout", aid, error)
+        call h5aread_f(aid, H5T_NATIVE_INTEGER, layout, [1_HSIZE_T], error)
+        call h5aclose_f(aid, error)
+      endif
+      call h5gclose_f(gid, error)
+    endif
+    call h5fclose_f(file_id, error)
+
+    if (layout /= XG_LAYOUT) then
+      write(*,*) "xg.h5 in the output directory has layout ", layout, ", this version writes ", XG_LAYOUT
+      write(*,*) "Move xg.h5 and dat.h5 away, or restart into another output directory"
+      stop "Cannot append to xg.h5"
+    endif
+
+  end subroutine hdf5_check_xg_layout
+
+  logical function hdf5_skip_output(modeflag, time)
+    !! In append mode, an output not later than the last one already in its file is not written
+    !! again (e.g. the output at the restart time itself)
+    integer, intent(in) :: modeflag
+    real(kind=8), intent(in) :: time
+
+    hdf5_skip_output = .false.
+    if (.not. hdf5_append_mode) return
+    if (modeflag == 1) hdf5_skip_output = time <= t_last_xg
+    if (modeflag == 2) hdf5_skip_output = time <= t_last_dat
+
+  end function hdf5_skip_output
+
+  subroutine hdf5_truncate_after(t_restart, bounce, t_bounce)
+    !! Restart into the output directory: cut xg.h5 and dat.h5 back to the outputs with
+    !! time <= t_restart, so that the restarted run goes on from there. The old run usually got past
+    !! the restart time (or crashed after it, possibly in the middle of an output).
+    !! bounce, t_bounce: as read from the restart file
+    real(kind=8), intent(in) :: t_restart, t_bounce
+    logical, intent(in) :: bounce
+
+    integer :: error, i, n_time, n_keep, n_post, n_names, l
+    integer(HID_T) :: file_id, gid
+    character(len=256), allocatable :: names(:)
+    real(kind=8), allocatable :: tbuf(:)
+    real(kind=8) :: t_b
+    logical :: exists, delete_bounce
+
+    call hdf5_initialize()
+
+    ! ---------------- xg.h5: every time series is a resizable dataset at the root
+    call h5fopen_f(trim(xg_file_path), H5F_ACC_RDWR_F, file_id, error)
+    if (error /= 0) stop "hdf5_truncate_after: cannot open xg.h5"
+    call h5gopen_f(file_id, "/", gid, error)
+
+    call read_dataset_1d(gid, "time", tbuf, n_time)
+    n_keep = leading_count(tbuf, n_time, t_restart)
+    t_last_xg = -huge(1.0d0)
+    if (n_keep > 0) t_last_xg = tbuf(n_keep)
+
+    ! bounce profiles written after the restart time: the bounce will happen again
+    delete_bounce = .false.
+    call read_dataset_1d(gid, "tbounce", tbuf, l)
+    if (l > 0) delete_bounce = tbuf(1) > t_restart
+
+    call link_names(gid, names, n_names)
+    do i = 1, n_names
+      if (trim(names(i)) == "metadata") cycle
+      l = len_trim(names(i))
+      if (delete_bounce .and. (trim(names(i)) == "tbounce" .or. trim(names(i)) == "tbounce_dat" &
+           .or. (l >= 10 .and. names(i)(max(l-9,1):l) == "_at_bounce"))) then
+        call h5ldelete_f(gid, trim(names(i)), error)
+      else
+        call shrink_dataset(gid, trim(names(i)), n_keep)
+      endif
+    enddo
+    deallocate(names)
+
+    call h5gclose_f(gid, error)
+    call h5fclose_f(file_id, error)
+    write(*,"(A,I8,A,I8,A,1P1E18.9)") " Restart in output directory: xg.h5 outputs ", n_time, &
+         " -> ", n_keep, ", last time kept ", t_last_xg
+
+    ! ---------------- dat.h5: time series in /scalars
+    call h5fopen_f(trim(dat_file_path), H5F_ACC_RDWR_F, file_id, error)
+    if (error /= 0) stop "hdf5_truncate_after: cannot open dat.h5"
+    call h5gopen_f(file_id, "/scalars", gid, error)
+    if (error /= 0) stop "hdf5_truncate_after: no /scalars in dat.h5"
+
+    call read_dataset_1d(gid, "time", tbuf, n_time)
+    n_keep = leading_count(tbuf, n_time, t_restart)
+    t_last_dat = -huge(1.0d0)
+    if (n_keep > 0) t_last_dat = tbuf(n_keep)
+
+    ! tbounce goes if the bounce comes after the restart time (it will happen again)
+    call read_dataset_1d(gid, "tbounce", tbuf, l)
+    if (l > 0) then
+      if (tbuf(1) > t_restart) call h5ldelete_f(gid, "tbounce", error)
+    endif
+    ! post-bounce series (shock_radius_t, binding_energy_total) are written from the first output
+    ! with time >= t_bounce on, or from the first output of the file if it was started after the
+    ! bounce (then it has no tbounce): take the bounce from the restart file
+    t_b = huge(1.0d0)
+    if (bounce) t_b = t_bounce
+    call read_dataset_1d(gid, "time", tbuf, n_time)
+    n_post = 0
+    do i = 1, n_keep
+      if (tbuf(i) >= t_b) n_post = n_post + 1
+    enddo
+
+    call link_names(gid, names, n_names)
+    do i = 1, n_names
+      select case (trim(names(i)))
+      case ("accretion_radii", "tbounce")
+        ! written once, not a time series
+      case ("shock_radius_t", "binding_energy_total")
+        call shrink_dataset(gid, trim(names(i)), n_post)
+      case default
+        call shrink_dataset(gid, trim(names(i)), n_keep)
+      end select
+    enddo
+    deallocate(names)
+
+    call h5gclose_f(gid, error)
+    call h5fclose_f(file_id, error)
+    write(*,"(A,I8,A,I8,A,1P1E18.9)") " Restart in output directory: dat.h5 outputs ", n_time, &
+         " -> ", n_keep, ", last time kept ", t_last_dat
+
+    if (allocated(tbuf)) deallocate(tbuf)
+    call hdf5_finalize()
+
+  contains
+
+    integer function leading_count(t, n, tmax)
+      !! number of leading entries of t(1:n) with t <= tmax
+      real(kind=8), intent(in) :: t(:), tmax
+      integer, intent(in) :: n
+      leading_count = 0
+      do while (leading_count < n)
+        if (t(leading_count+1) > tmax) exit
+        leading_count = leading_count + 1
+      enddo
+    end function leading_count
+
+  end subroutine hdf5_truncate_after
+
+  subroutine read_dataset_1d(loc_id, name, buf, n)
+    !! Read the 1D dataset loc_id/name (n = its length, 0 if it does not exist; for a 2D dataset
+    !! the first column, unused here)
+    integer(HID_T), intent(in) :: loc_id
+    character(len=*), intent(in) :: name
+    real(kind=8), allocatable, intent(inout) :: buf(:)
+    integer, intent(out) :: n
+    integer :: error, rank
+    integer(HID_T) :: dset_id, dspace_id
+    integer(HSIZE_T) :: dims(2), maxdims(2)
+    logical :: exists
+
+    n = 0
+    if (allocated(buf)) deallocate(buf)
+    allocate(buf(1))
+    call h5lexists_f(loc_id, trim(name), exists, error)
+    if (.not. exists) return
+
+    call h5dopen_f(loc_id, trim(name), dset_id, error)
+    call h5dget_space_f(dset_id, dspace_id, error)
+    call h5sget_simple_extent_ndims_f(dspace_id, rank, error)
+    if (rank /= 1) then
+      call h5sclose_f(dspace_id, error)
+      call h5dclose_f(dset_id, error)
+      return
+    endif
+    call h5sget_simple_extent_dims_f(dspace_id, dims(1:1), maxdims(1:1), error)
+    call h5sclose_f(dspace_id, error)
+    n = int(dims(1))
+    deallocate(buf)
+    allocate(buf(max(n,1)))
+    if (n > 0) call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, buf, dims(1:1), error)
+    call h5dclose_f(dset_id, error)
+
+  end subroutine read_dataset_1d
+
+  subroutine shrink_dataset(loc_id, name, n_new)
+    !! Cut the resizable dataset loc_id/name to n_new outputs (time is the first Fortran
+    !! dimension); fixed-size datasets and those already short enough are left alone
+    integer(HID_T), intent(in) :: loc_id
+    character(len=*), intent(in) :: name
+    integer, intent(in) :: n_new
+    integer :: error, rank
+    integer(HID_T) :: dset_id, dspace_id
+    integer(HSIZE_T) :: dims(7), maxdims(7)
+
+    call h5dopen_f(loc_id, trim(name), dset_id, error)
+    if (error /= 0) return
+    call h5dget_space_f(dset_id, dspace_id, error)
+    call h5sget_simple_extent_ndims_f(dspace_id, rank, error)
+    call h5sget_simple_extent_dims_f(dspace_id, dims(1:rank), maxdims(1:rank), error)
+    call h5sclose_f(dspace_id, error)
+    if (rank >= 1) then
+      if (maxdims(1) == H5S_UNLIMITED_F .and. dims(1) > n_new) then
+        dims(1) = n_new
+        call h5dset_extent_f(dset_id, dims(1:rank), error)
+        if (error /= 0) write(*,*) "ERROR: could not shrink ", trim(name)
+      endif
+    endif
+    call h5dclose_f(dset_id, error)
+
+  end subroutine shrink_dataset
+
+  subroutine link_names(gid, names, n)
+    !! Names of the links in group gid
+    integer(HID_T), intent(in) :: gid
+    character(len=256), allocatable, intent(out) :: names(:)
+    integer, intent(out) :: n
+    integer :: error, storage_type, max_corder, i
+    integer(SIZE_T) :: name_size
+
+    call h5gget_info_f(gid, storage_type, n, max_corder, error)
+    allocate(names(max(n,1)))
+    do i = 1, n
+      names(i) = ""
+      call h5lget_name_by_idx_f(gid, ".", H5_INDEX_NAME_F, H5_ITER_INC_F, int(i-1, HSIZE_T), &
+           names(i), error, name_size)
+    enddo
+
+  end subroutine link_names
 
 end module hdf5_output_utils

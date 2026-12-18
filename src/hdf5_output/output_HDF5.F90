@@ -57,6 +57,9 @@ subroutine output_all_HDF5(modeflag)
   real*8 ave_nusphere(number_species,5)
 
 
+  ! restart into the output directory: this output is already in the file
+  if (hdf5_skip_output(modeflag, time)) return
+
   call hdf5_initialize()
 
   if(modeflag.eq.0) then

@@ -75,11 +75,14 @@ subroutine findaccretionradii
   endif
 
 #ifdef HAVE_HDF5_OUTPUT
-  call hdf5_initialize()
-  call hdf5_open_dat_file()
-  call hdf5_append_scalar_array("accretion_radii", x1(accretion_radii(1:11))/length_gf, 11)
-  call hdf5_close_dat_file()
-  call hdf5_finalize()
+  ! restart into the output directory: dat.h5 has them already
+  if (.not. hdf5_append_mode) then
+     call hdf5_initialize()
+     call hdf5_open_dat_file()
+     call hdf5_append_scalar_array("accretion_radii", x1(accretion_radii(1:11))/length_gf, 11)
+     call hdf5_close_dat_file()
+     call hdf5_finalize()
+  endif
 #else
   !Write out headers
   open(unit=666,file=trim(adjustl(outdir))//trim(adjustl("/accretion_rates.dat")),status= &
