@@ -433,6 +433,13 @@ subroutine output_all(modeflag)
      
   else if(modeflag.eq.2) then
      
+     ! edges of the PNS convective region (cm), 0 where there is none
+     if (do_turbulence .and. pns_bv_average) then
+        filename = trim(adjustl(outdir))//"/r_pns_conv_in.dat"
+        call output_scalar(pns_conv_rin/length_gf,filename)
+        filename = trim(adjustl(outdir))//"/r_pns_conv_out.dat"
+        call output_scalar(pns_conv_rout/length_gf,filename)
+     endif
      if (initial_data.eq.'Collapse') then
         !Shock radius
         if (bounce) then

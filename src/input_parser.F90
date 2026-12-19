@@ -275,13 +275,12 @@ subroutine input_parser
         if (c_turb.le.0.0d0 .or. c_turb.gt.1.0d0) stop "c_turb must be in (0,1]"
         if (parameter_exists('turb_production')) call get_integer_parameter('turb_production',turb_production)
         if (turb_production.ne.0 .and. turb_production.ne.1) stop "turb_production must be 0 or 1"
-        ! PNS only, optional: non-local (window-averaged) BV gradients
+        ! PNS only, optional: BV Ledoux term averaged over a few zones in the PNS convective region
         if (parameter_exists('pns_bv_average')) &
              call get_logical_parameter('pns_bv_average',pns_bv_average)
-        if (parameter_exists('bv_window')) call get_double_parameter('bv_window',bv_window)
-        if (parameter_exists('rho_pns_1')) call get_double_parameter('rho_pns_1',rho_pns_1)
-        if (parameter_exists('rho_pns_2')) call get_double_parameter('rho_pns_2',rho_pns_2)
-        if (parameter_exists('bv_kernel')) call get_integer_parameter('bv_kernel',bv_kernel)
+        if (parameter_exists('bv_nzones')) call get_integer_parameter('bv_nzones',bv_nzones)
+        if (parameter_exists('rho_pns_min')) call get_double_parameter('rho_pns_min',rho_pns_min)
+        if (parameter_exists('bv_eps_neutral')) call get_double_parameter('bv_eps_neutral',bv_eps_neutral)
         if (parameter_exists('bv_average_tpb')) call get_double_parameter('bv_average_tpb',bv_average_tpb)
         if (parameter_exists('alpha_turb_e'))  call get_double_parameter('alpha_turb_e',alpha_turb_e)
         if (parameter_exists('alpha_turb_ye')) call get_double_parameter('alpha_turb_ye',alpha_turb_ye)
@@ -293,9 +292,13 @@ subroutine input_parser
         if (parameter_exists('bv_abs_geff')) call get_logical_parameter('bv_abs_geff',bv_abs_geff)
         if (parameter_exists('lambda_cap_r')) call get_logical_parameter('lambda_cap_r',lambda_cap_r)
         if (bv_average_tpb.lt.0.0d0) stop "bv_average_tpb must be >= 0"
-        if (pns_bv_average .and. (bv_window.le.0.0d0 .or. rho_pns_1.ge.rho_pns_2)) &
-             stop "pns_bv_average: need bv_window > 0 and rho_pns_1 < rho_pns_2"
-        if (bv_kernel.ne.0 .and. bv_kernel.ne.1) stop "bv_kernel must be 0 (top-hat) or 1 (triangle)"
+        if (pns_bv_average .and. (bv_nzones.lt.1 .or. bv_eps_neutral.le.0.0d0 .or. rho_pns_min.le.0.0d0)) &
+             stop "pns_bv_average: need bv_nzones >= 1, bv_eps_neutral > 0 and rho_pns_min > 0"
+        ! parameters of the old averaging, removed: do not switch silently
+        if (pns_bv_average .and. (parameter_exists('bv_window') .or. parameter_exists('bv_kernel'))) &
+             stop "bv_window and bv_kernel were removed: use bv_nzones"
+        if (pns_bv_average .and. (parameter_exists('rho_pns_1') .or. parameter_exists('rho_pns_2'))) &
+             stop "rho_pns_1 and rho_pns_2 were removed: use rho_pns_min and bv_eps_neutral"
      endif
   endif
      

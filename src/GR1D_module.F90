@@ -176,19 +176,21 @@ module GR1D_module
   real*8,allocatable,save :: dK_turb_mask(:)
   ! v_t/Lambda_diss, for the dissipation time-step limit
   real*8,allocatable,save :: turb_rate(:)
-  ! PNS only: Ledoux gradients averaged over a window bv_window*Lambda, blended in
-  ! by density between rho_pns_1 and rho_pns_2 (cgs); omega2_BV_local is the
-  ! unaveraged value (output)
   ! stress closure: P_t = rho R_rr = rho v_t^2, rho (R_tt + R_pp) = (1-c)/c P_t
   ! (c = 1/3 isotropic, c = 1/2 R_rr = 2 R_tt); sets the geometric momentum source
   ! and the production term (docs/STIR_master_dev.tex)
   real*8 :: c_turb = 0.5d0
   ! 1: production -K [dv/dr + (1-c)/c v/r], paid by the gas; 0: no production
   integer :: turb_production = 1
+  ! PNS only: Ledoux term averaged over bv_nzones zones on each side, in the PNS
+  ! convective region: zone-averaged omega^2 > -bv_eps_neutral g/H_P, rho > rho_pns_min
+  ! (cgs). Output: omega2_BV_local, the unaveraged value, and the edges of the region
+  ! (code units, 0: no region)
   logical :: pns_bv_average = .false.
-  real*8 :: bv_window = 1.0d0, rho_pns_1 = 1.0d11, rho_pns_2 = 1.0d12
+  integer :: bv_nzones = 3
+  real*8 :: rho_pns_min = 1.0d12, bv_eps_neutral = 5.0d-3
+  real*8 :: pns_conv_rin = 0.0d0, pns_conv_rout = 0.0d0
   real*8 :: bv_average_tpb = 0.0d0   ! averaging starts this long after bounce (s)
-  integer :: bv_kernel = 0   ! 0: top-hat of width bv_window*Lambda, 1: triangle of half-width bv_window*Lambda
   real*8,allocatable,save :: omega2_BV_local(:)
   ! diffusion coefficients D_u = alpha_turb_u v_t Lambda (runtime parameters)
   real*8 :: alpha_turb_e  = 1.0d0/6.0d0

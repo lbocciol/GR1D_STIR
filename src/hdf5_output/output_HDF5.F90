@@ -85,7 +85,7 @@ subroutine output_all_HDF5(modeflag)
      if (do_turbulence) then
         call hdf5_write_grid_data_1d("omega2_BV", omega2_BV(1:n1)*time_gf**2, n1)
         call hdf5_write_grid_data_1d("v_turb", v_turb(1:n1)*time_gf/length_gf, n1)
-        ! with pns_bv_average, omega2_BV is the effective (PNS window-averaged) value
+        ! with pns_bv_average, omega2_BV is the effective (PNS zone-averaged) value
         if (pns_bv_average) &
              call hdf5_write_grid_data_1d("omega2_BV_local", omega2_BV_local(1:n1)*time_gf**2, n1)
         if (.not. small_output) then
@@ -362,6 +362,11 @@ subroutine output_all_HDF5(modeflag)
      call hdf5_open_dat_file()
       
      call hdf5_append_scalar("time", time)
+     ! edges of the PNS convective region (cm), 0 where there is none
+     if (do_turbulence .and. pns_bv_average) then
+        call hdf5_append_scalar("r_pns_conv_in", pns_conv_rin/length_gf)
+        call hdf5_append_scalar("r_pns_conv_out", pns_conv_rout/length_gf)
+     endif
      if (initial_data.eq.'Collapse') then
         !Shock radius
         if (bounce) then
