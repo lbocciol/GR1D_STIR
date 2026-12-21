@@ -434,7 +434,7 @@ subroutine output_all(modeflag)
   else if(modeflag.eq.2) then
      
      ! edges of the PNS convective region (cm), 0 where there is none
-     if (do_turbulence .and. pns_bv_average) then
+     if (do_turbulence .and. pns_paid) then
         filename = trim(adjustl(outdir))//"/r_pns_conv_in.dat"
         call output_scalar(pns_conv_rin/length_gf,filename)
         filename = trim(adjustl(outdir))//"/r_pns_conv_out.dat"

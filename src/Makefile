@@ -37,6 +37,7 @@ SOURCES=GR1D_module.F90 \
 	analysis.F90 \
 	neutrino_pressure.F90 \
 	start.F90 \
+	turbulence_pns.F90 \
 	turbulence.F90 \
 	M1/M1_init.F90 \
 	M1/M1_reconstruct.F90 \

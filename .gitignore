@@ -2,3 +2,4 @@ GR1D
 RunDir
 make.inc
 __pycache__/
+runs/

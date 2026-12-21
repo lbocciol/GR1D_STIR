@@ -275,13 +275,6 @@ subroutine input_parser
         if (c_turb.le.0.0d0 .or. c_turb.gt.1.0d0) stop "c_turb must be in (0,1]"
         if (parameter_exists('turb_production')) call get_integer_parameter('turb_production',turb_production)
         if (turb_production.ne.0 .and. turb_production.ne.1) stop "turb_production must be 0 or 1"
-        ! PNS only, optional: BV Ledoux term averaged over a few zones in the PNS convective region
-        if (parameter_exists('pns_bv_average')) &
-             call get_logical_parameter('pns_bv_average',pns_bv_average)
-        if (parameter_exists('bv_nzones')) call get_integer_parameter('bv_nzones',bv_nzones)
-        if (parameter_exists('rho_pns_min')) call get_double_parameter('rho_pns_min',rho_pns_min)
-        if (parameter_exists('bv_eps_neutral')) call get_double_parameter('bv_eps_neutral',bv_eps_neutral)
-        if (parameter_exists('bv_average_tpb')) call get_double_parameter('bv_average_tpb',bv_average_tpb)
         if (parameter_exists('alpha_turb_e'))  call get_double_parameter('alpha_turb_e',alpha_turb_e)
         if (parameter_exists('alpha_turb_ye')) call get_double_parameter('alpha_turb_ye',alpha_turb_ye)
         if (parameter_exists('alpha_turb_K'))  call get_double_parameter('alpha_turb_K',alpha_turb_K)
@@ -291,14 +284,39 @@ subroutine input_parser
         if (parameter_exists('rho_buoy_max')) call get_double_parameter('rho_buoy_max',rho_buoy_max)
         if (parameter_exists('bv_abs_geff')) call get_logical_parameter('bv_abs_geff',bv_abs_geff)
         if (parameter_exists('lambda_cap_r')) call get_logical_parameter('lambda_cap_r',lambda_cap_r)
-        if (bv_average_tpb.lt.0.0d0) stop "bv_average_tpb must be >= 0"
-        if (pns_bv_average .and. (bv_nzones.lt.1 .or. bv_eps_neutral.le.0.0d0 .or. rho_pns_min.le.0.0d0)) &
-             stop "pns_bv_average: need bv_nzones >= 1, bv_eps_neutral > 0 and rho_pns_min > 0"
-        ! parameters of the old averaging, removed: do not switch silently
-        if (pns_bv_average .and. (parameter_exists('bv_window') .or. parameter_exists('bv_kernel'))) &
-             stop "bv_window and bv_kernel were removed: use bv_nzones"
-        if (pns_bv_average .and. (parameter_exists('rho_pns_1') .or. parameter_exists('rho_pns_2'))) &
-             stop "rho_pns_1 and rho_pns_2 were removed: use rho_pns_min and bv_eps_neutral"
+        ! PNS convection, step by step from standard STIR (docs/STIR_master_dev.tex item 5).
+        ! Step 1 + 2 (pns_paid): PNS region, searched for where rho > rho_pns_min, behind the shock;
+        ! there the gas pays for the buoyancy production. Step 3 (pns_paid_total): omega^2 of matter
+        ! + w trapped neutrinos (e + w E_nu, P + w P_nu, w = 1 - <a_asym>) in that region.
+        if (parameter_exists('pns_paid')) call get_logical_parameter('pns_paid',pns_paid)
+        if (parameter_exists('pns_paid_total')) call get_logical_parameter('pns_paid_total',pns_paid_total)
+        if (parameter_exists('rho_pns_min')) call get_double_parameter('rho_pns_min',rho_pns_min)
+        if (parameter_exists('bv_nzones')) call get_integer_parameter('bv_nzones',bv_nzones)
+        if (parameter_exists('bv_eps_neutral')) call get_double_parameter('bv_eps_neutral',bv_eps_neutral)
+        if (pns_paid_total .and. .not.pns_paid) stop "pns_paid_total needs pns_paid"
+        if (pns_paid_total .and. (eoskey.ne.3 .or. .not.do_M1)) stop "pns_paid_total needs the nuclear EOS and M1"
+        if (pns_paid .and. (bv_nzones.lt.1 .or. bv_eps_neutral.le.0.0d0 .or. rho_pns_min.le.0.0d0)) &
+             stop "pns_paid: need bv_nzones >= 1, bv_eps_neutral > 0 and rho_pns_min > 0"
+        ! PNS variants that were tried and removed (docs/STIR_PNS_log.tex; code on branch pns_attempts):
+        ! refuse them instead of running silently without them
+        call refuse_removed_switch('pns_bv_average')
+        call refuse_removed_switch('pns_cg')
+        call refuse_removed_switch('pns_cg_total')
+        call refuse_removed_switch('pns_cg_energy')
+        call refuse_removed_switch('pns_cg_local')
+        call refuse_removed_switch('pns_bv_total')
+        call refuse_removed_switch('pns_total_average')
+        call refuse_removed_switch('pns_overshoot')
+        call refuse_removed_switch('pns_total_flux')
+        call refuse_removed_switch('m1_turb_adiabatic')   ! b'
+        if (parameter_exists('pns_total_form')) then
+           call get_integer_parameter('pns_total_form',tempint)
+           if (tempint.ne.2) stop "pns_total_form = 1 was removed (docs/STIR_PNS_log.tex): only form 2 is left"
+        endif
+        if (parameter_exists('pns_trap_weight')) then
+           call get_integer_parameter('pns_trap_weight',tempint)
+           if (tempint.ne.1) stop "pns_trap_weight 2 and 3 were removed (docs/STIR_PNS_log.tex): w = 1 - <a_asym> only"
+        endif
      endif
   endif
      
@@ -477,7 +495,24 @@ contains
 
  end subroutine get_logical_parameter
 
- 
+ ! a PNS switch that was removed (docs/STIR_PNS_log.tex): stop if it is set non-zero
+ subroutine refuse_removed_switch(parname)
+
+   implicit none
+
+   character*(*) parname
+   logical par
+
+   if (.not. parameter_exists(parname)) return
+   call get_logical_parameter(parname,par)
+   if (par) then
+      write(*,*) "parameter ", parname, " was removed: see docs/STIR_PNS_log.tex (code on branch pns_attempts)"
+      stop "removed PNS switch set"
+   endif
+
+ end subroutine refuse_removed_switch
+
+
 
 end subroutine input_parser
 

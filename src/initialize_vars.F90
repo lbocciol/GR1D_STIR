@@ -194,6 +194,7 @@ subroutine initialize_arrays
      dK_turb_mask(:) = 0.0d0
      turb_rate(:) = 0.0d0
      omega2_BV_local(:) = 0.0d0
+     w_trap(:) = 0.0d0
   endif
   
   v(:) = 0.0d0

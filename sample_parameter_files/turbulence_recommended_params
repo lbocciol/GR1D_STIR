@@ -129,8 +129,8 @@ alpha_turb              =       1.5d0   # MLT parameter for turbulence
 tpb_for_turbulence      =       -1.0d0  # time post bounce after which you want to turn on turbulence (-1 if you want it always on)
 c_turb                  =       0.5d0   # stress closure: (R_tt+R_pp)/R_rr = (1-c)/c; 1/3 isotropic, 1/2 R_rr = 2 R_tt
 turb_production         =       1       # 1: production -K [dv/dr + (1-c)/c v/r], paid by the gas; 0: none
-pns_bv_average          =       0       # 1: average the Ledoux term of omega_BV^2 over a few zones in the PNS convective region
-bv_nzones               =       3       # zones averaged on each side (triangular weights)
-bv_eps_neutral          =       5.0d-3  # convective region: zone-averaged omega_BV^2 > -bv_eps_neutral*g/H_P
-rho_pns_min             =       1.0d12  # ... and density above this (g/cm^3)
-
+pns_paid                =       0       # 1: PNS convective region (steps 1-2, docs/STIR_master_dev.tex item 5); there the gas pays for the buoyancy production
+pns_paid_total          =       0       # 1 (with pns_paid, needs M1 and the nuclear EOS): step 3, omega^2 of matter + w trapped neutrinos (e + w E_nu, P + w P_nu, w = 1 - <a_asym>) in that region
+rho_pns_min             =       1.0d11  # the region is searched for only where rho > this (g/cm^3): the boundary to the gain region
+bv_nzones               =       3       # detection: zones averaged on each side (triangular weights)
+bv_eps_neutral          =       5.0d-3  # detection: zone-averaged omega^2 > -bv_eps_neutral*g/H_P

@@ -85,9 +85,11 @@ subroutine output_all_HDF5(modeflag)
      if (do_turbulence) then
         call hdf5_write_grid_data_1d("omega2_BV", omega2_BV(1:n1)*time_gf**2, n1)
         call hdf5_write_grid_data_1d("v_turb", v_turb(1:n1)*time_gf/length_gf, n1)
-        ! with pns_bv_average, omega2_BV is the effective (PNS zone-averaged) value
-        if (pns_bv_average) &
-             call hdf5_write_grid_data_1d("omega2_BV_local", omega2_BV_local(1:n1)*time_gf**2, n1)
+        ! step 3: omega2_BV is the total-fluid value in the PNS region; the matter value, and w
+        if (pns_paid_total) then
+           call hdf5_write_grid_data_1d("omega2_BV_local", omega2_BV_local(1:n1)*time_gf**2, n1)
+           call hdf5_write_grid_data_1d("w_trap", w_trap(1:n1), n1)
+        endif
         if (.not. small_output) then
           call hdf5_write_grid_data_1d("dissipated_turb_eps", diss(1:n1)*time_gf/eps_gf, n1)
           call hdf5_write_grid_data_1d("buoyancy_turb_eps", buoy(1:n1)*time_gf/eps_gf, n1)
@@ -363,9 +365,13 @@ subroutine output_all_HDF5(modeflag)
       
      call hdf5_append_scalar("time", time)
      ! edges of the PNS convective region (cm), 0 where there is none
-     if (do_turbulence .and. pns_bv_average) then
+     if (do_turbulence .and. pns_paid) then
         call hdf5_append_scalar("r_pns_conv_in", pns_conv_rin/length_gf)
         call hdf5_append_scalar("r_pns_conv_out", pns_conv_rout/length_gf)
+     endif
+     ! pns_paid: buoyancy production paid by the gas in the PNS region (erg/s)
+     if (do_turbulence .and. pns_paid) then
+        call hdf5_append_scalar("pns_paid_power", pns_paid_power)
      endif
      if (initial_data.eq.'Collapse') then
         !Shock radius

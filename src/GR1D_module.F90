@@ -182,16 +182,24 @@ module GR1D_module
   real*8 :: c_turb = 0.5d0
   ! 1: production -K [dv/dr + (1-c)/c v/r], paid by the gas; 0: no production
   integer :: turb_production = 1
-  ! PNS only: Ledoux term averaged over bv_nzones zones on each side, in the PNS
-  ! convective region: zone-averaged omega^2 > -bv_eps_neutral g/H_P, rho > rho_pns_min
-  ! (cgs). Output: omega2_BV_local, the unaveraged value, and the edges of the region
-  ! (code units, 0: no region)
-  logical :: pns_bv_average = .false.
+  ! PNS convection, step by step from standard STIR (turbulence_pns.F90, docs/STIR_master_dev.tex
+  ! item 5; the variants tried and removed are in docs/STIR_PNS_log.tex).
+  ! Step 1 + 2 (pns_paid): the PNS convective region of each step, the largest group of zones with
+  ! zone-averaged (bv_nzones zones each side) omega^2 > -bv_eps_neutral g/H_P and rho > rho_pns_min
+  ! (cgs; 1e11, the only boundary to the gain region), behind the shock; there the gas pays for the
+  ! buoyancy production. Edges in pns_conv_rin/rout (code units, 0: none), paid power in
+  ! pns_paid_power (erg/s).
+  logical :: pns_paid = .false.
+  ! step 3 (with pns_paid): in the region, omega^2 of matter + w * equilibrium trapped neutrinos,
+  ! e + w E_nu, P + w P_nu in the code's operator, w = 1 - <a_asym> (M1); the region is found on it.
+  ! Output: the matter omega^2 (omega2_BV_local) and w (w_trap)
+  logical :: pns_paid_total = .false.
   integer :: bv_nzones = 3
-  real*8 :: rho_pns_min = 1.0d12, bv_eps_neutral = 5.0d-3
+  real*8 :: rho_pns_min = 1.0d11, bv_eps_neutral = 5.0d-3
   real*8 :: pns_conv_rin = 0.0d0, pns_conv_rout = 0.0d0
-  real*8 :: bv_average_tpb = 0.0d0   ! averaging starts this long after bounce (s)
+  real*8 :: pns_paid_power = 0.0d0
   real*8,allocatable,save :: omega2_BV_local(:)
+  real*8,allocatable,save :: w_trap(:)
   ! diffusion coefficients D_u = alpha_turb_u v_t Lambda (runtime parameters)
   real*8 :: alpha_turb_e  = 1.0d0/6.0d0
   real*8 :: alpha_turb_ye = 1.0d0/6.0d0
