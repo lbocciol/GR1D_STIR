@@ -200,6 +200,9 @@ module GR1D_module
   real*8 :: pns_paid_power = 0.0d0
   real*8,allocatable,save :: omega2_BV_local(:)
   real*8,allocatable,save :: w_trap(:)
+  ! E3 (docs/STIR_PNS_edge.tex; STIR_master_dev.tex item 8): in stable zones (omega^2 < 0) the buoyancy sink uses the
+  ! Ozmidov-limited length of the dissipation, v_t omega^2 min(Lambda, v_t/N), everywhere
+  logical :: stable_buoy_ozmidov = .false.
   ! diffusion coefficients D_u = alpha_turb_u v_t Lambda (runtime parameters)
   real*8 :: alpha_turb_e  = 1.0d0/6.0d0
   real*8 :: alpha_turb_ye = 1.0d0/6.0d0

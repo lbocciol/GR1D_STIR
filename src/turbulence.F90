@@ -47,7 +47,7 @@ subroutine turbulence_sources
      alpha_turb, dphidr, press, rho, n1, ghosts1, turb_source, &
      alp, X, shear, diss, buoy, sqrt_gamma, ishock, c_turb, turb_production, &
      length_gf, turb_rate, lambda_cap_r, rho_buoy_max, rho_gf, &
-     pns_paid, pns_paid_power, volume, energy_gf, time_gf
+     pns_paid, pns_paid_power, volume, energy_gf, time_gf, stable_buoy_ozmidov
    use Grad_module
    use turbulence_pns, only: paid_active
    implicit none
@@ -85,6 +85,10 @@ subroutine turbulence_sources
       diss(i) = v_turb(i)**3 / Lambda_diss
       turb_rate(i) = v_turb(i) / Lambda_diss
       buoy(i) = v_turb(i) * omega2_BV(i) * Lambda_mix
+      ! E3 (stable_buoy_ozmidov, docs/STIR_PNS_edge.tex): in stable zones the buoyancy sink uses the
+      ! Ozmidov-limited length of the dissipation, v_t omega^2 min(Lambda, v_t/N) = -v_t^2 N
+      if (stable_buoy_ozmidov .and. omega2_BV(i) .lt. 0.0d0) &
+           buoy(i) = v_turb(i) * omega2_BV(i) * Lambda_diss
       if (rho(i) .gt. rho_buoy_max*rho_gf) buoy(i) = 0.0d0
 
       ! metric weights: production carries the flux weight alpha/X (it is the

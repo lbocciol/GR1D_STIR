@@ -297,6 +297,8 @@ subroutine input_parser
         if (pns_paid_total .and. (eoskey.ne.3 .or. .not.do_M1)) stop "pns_paid_total needs the nuclear EOS and M1"
         if (pns_paid .and. (bv_nzones.lt.1 .or. bv_eps_neutral.le.0.0d0 .or. rho_pns_min.le.0.0d0)) &
              stop "pns_paid: need bv_nzones >= 1, bv_eps_neutral > 0 and rho_pns_min > 0"
+        ! E3 (docs/STIR_PNS_edge.tex): Ozmidov length in the buoyancy sink of stable zones
+        if (parameter_exists('stable_buoy_ozmidov')) call get_logical_parameter('stable_buoy_ozmidov',stable_buoy_ozmidov)
         ! PNS variants that were tried and removed (docs/STIR_PNS_log.tex; code on branch pns_attempts):
         ! refuse them instead of running silently without them
         call refuse_removed_switch('pns_bv_average')
@@ -309,6 +311,7 @@ subroutine input_parser
         call refuse_removed_switch('pns_overshoot')
         call refuse_removed_switch('pns_total_flux')
         call refuse_removed_switch('m1_turb_adiabatic')   ! b'
+        call refuse_removed_switch('m1_turb_weight1')     ! E1
         if (parameter_exists('pns_total_form')) then
            call get_integer_parameter('pns_total_form',tempint)
            if (tempint.ne.2) stop "pns_total_form = 1 was removed (docs/STIR_PNS_log.tex): only form 2 is left"

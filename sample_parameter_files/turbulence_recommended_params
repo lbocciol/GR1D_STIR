@@ -134,3 +134,4 @@ pns_paid_total          =       0       # 1 (with pns_paid, needs M1 and the nuc
 rho_pns_min             =       1.0d11  # the region is searched for only where rho > this (g/cm^3): the boundary to the gain region
 bv_nzones               =       3       # detection: zones averaged on each side (triangular weights)
 bv_eps_neutral          =       5.0d-3  # detection: zone-averaged omega^2 > -bv_eps_neutral*g/H_P
+stable_buoy_ozmidov     =       0       # E3 (docs/STIR_PNS_edge.tex): buoyancy sink in stable zones with the Ozmidov length min(Lambda, v_t/N)
