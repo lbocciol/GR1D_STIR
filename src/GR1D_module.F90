@@ -203,6 +203,11 @@ module GR1D_module
   ! E3 (docs/STIR_PNS_edge.tex; STIR_master_dev.tex item 8): in stable zones (omega^2 < 0) the buoyancy sink uses the
   ! Ozmidov-limited length of the dissipation, v_t omega^2 min(Lambda, v_t/N), everywhere
   logical :: stable_buoy_ozmidov = .false.
+  ! E4 (docs/STIR_PNS_edge.tex; STIR_master_dev.tex item 5): penetration zone of width
+  ! pns_penetration_fp * Lambda above the PNS region (Lambda at its outer zone); there, where
+  ! omega^2 < 0, no buoyancy sink and the dissipation v_t^3/Lambda (no Ozmidov limit).
+  ! 0: off (1/2 for mesa20); needs pns_paid
+  real*8 :: pns_penetration_fp = 0.0d0
   ! diffusion coefficients D_u = alpha_turb_u v_t Lambda (runtime parameters)
   real*8 :: alpha_turb_e  = 1.0d0/6.0d0
   real*8 :: alpha_turb_ye = 1.0d0/6.0d0

@@ -299,6 +299,10 @@ subroutine input_parser
              stop "pns_paid: need bv_nzones >= 1, bv_eps_neutral > 0 and rho_pns_min > 0"
         ! E3 (docs/STIR_PNS_edge.tex): Ozmidov length in the buoyancy sink of stable zones
         if (parameter_exists('stable_buoy_ozmidov')) call get_logical_parameter('stable_buoy_ozmidov',stable_buoy_ozmidov)
+        ! E4 (docs/STIR_PNS_edge.tex): penetration zone above the PNS region
+        if (parameter_exists('pns_penetration_fp')) call get_double_parameter('pns_penetration_fp',pns_penetration_fp)
+        if (pns_penetration_fp.lt.0.0d0) stop "pns_penetration_fp must be >= 0"
+        if (pns_penetration_fp.gt.0.0d0 .and. .not.pns_paid) stop "pns_penetration_fp needs pns_paid (the PNS region)"
         ! PNS variants that were tried and removed (docs/STIR_PNS_log.tex; code on branch pns_attempts):
         ! refuse them instead of running silently without them
         call refuse_removed_switch('pns_bv_average')

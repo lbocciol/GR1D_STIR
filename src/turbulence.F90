@@ -47,13 +47,14 @@ subroutine turbulence_sources
      alpha_turb, dphidr, press, rho, n1, ghosts1, turb_source, &
      alp, X, shear, diss, buoy, sqrt_gamma, ishock, c_turb, turb_production, &
      length_gf, turb_rate, lambda_cap_r, rho_buoy_max, rho_gf, &
-     pns_paid, pns_paid_power, volume, energy_gf, time_gf, stable_buoy_ozmidov
+     pns_paid, pns_paid_power, volume, energy_gf, time_gf, stable_buoy_ozmidov, pns_penetration_fp
    use Grad_module
-   use turbulence_pns, only: paid_active
+   use turbulence_pns, only: paid_active, pns_paid_iout
    implicit none
 
-   integer i
-   real*8 Lambda_mix, Lambda_diss, w_prod, w_bd, geo
+   integer i, ib
+   logical pen
+   real*8 Lambda_mix, Lambda_diss, w_prod, w_bd, geo, r_pen
    real*8 vel(n1), v_grad(n1)
 
    ! one velocity: v in GR, v1 in Newtonian
@@ -66,6 +67,16 @@ subroutine turbulence_sources
    ! tangential stress over radial stress, (R_tt + R_pp)/R_rr
    geo = (1.0d0 - c_turb)/c_turb
    pns_paid_power = 0.0d0
+   ! E4 (pns_penetration_fp, docs/STIR_PNS_edge.tex): penetration zone x1(ib) < r <= x1(ib) + f_p Lambda(ib)
+   ! above the PNS region of this step (ib its outermost zone, 0: none)
+   ib = 0
+   r_pen = 0.0d0
+   if (pns_penetration_fp .gt. 0.0d0) ib = pns_paid_iout
+   if (ib .gt. 0) then
+      Lambda_mix = alpha_turb * press(ib)/(rho(ib)*dphidr(ib))
+      if (lambda_cap_r) Lambda_mix = min(Lambda_mix, x1(ib))
+      r_pen = x1(ib) + pns_penetration_fp*Lambda_mix
+   endif
 
    do i=ghosts1+1,n1-ghosts1
       Lambda_mix = alpha_turb * press(i)/(rho(i)*dphidr(i))
@@ -82,6 +93,11 @@ subroutine turbulence_sources
       Lambda_diss = Lambda_mix
       if (omega2_BV(i) .lt. 0.0d0 .and. v_turb(i) .gt. 0.0d0) &
            Lambda_diss = max(min(Lambda_mix, v_turb(i)/sqrt(-omega2_BV(i))), 1.0d-10*length_gf)
+      ! E4: in the penetration zone a stable zone behaves like the convective layer (no Ozmidov limit,
+      ! no buoyancy sink below)
+      pen = .false.
+      if (ib .gt. 0) pen = x1(i) .gt. x1(ib) .and. x1(i) .le. r_pen .and. omega2_BV(i) .lt. 0.0d0
+      if (pen) Lambda_diss = Lambda_mix
       diss(i) = v_turb(i)**3 / Lambda_diss
       turb_rate(i) = v_turb(i) / Lambda_diss
       buoy(i) = v_turb(i) * omega2_BV(i) * Lambda_mix
@@ -89,6 +105,7 @@ subroutine turbulence_sources
       ! Ozmidov-limited length of the dissipation, v_t omega^2 min(Lambda, v_t/N) = -v_t^2 N
       if (stable_buoy_ozmidov .and. omega2_BV(i) .lt. 0.0d0) &
            buoy(i) = v_turb(i) * omega2_BV(i) * Lambda_diss
+      if (pen) buoy(i) = 0.0d0
       if (rho(i) .gt. rho_buoy_max*rho_gf) buoy(i) = 0.0d0
 
       ! metric weights: production carries the flux weight alpha/X (it is the

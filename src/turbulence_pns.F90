@@ -11,7 +11,8 @@ module turbulence_pns
 
   implicit none
   private
-  public :: zone_average, find_PNS_convective_region, omega2_total_eP, pns_paid_region, paid_active
+  public :: zone_average, find_PNS_convective_region, omega2_total_eP, pns_paid_region, paid_active, &
+       pns_paid_iout
 
   real*8, parameter :: hbarc = 1.97327d-11      ! MeV cm
   real*8, parameter :: mev_erg = 1.602177d-6
@@ -19,6 +20,8 @@ module turbulence_pns
   real*8, parameter :: c2 = 2.99792458d10**2
   ! zones of the PNS region of this step, where the gas pays for the buoyancy production
   logical, allocatable, save :: paid_zone(:)
+  ! outermost zone of that region this step (0: none); used by the penetration zone (E4)
+  integer, save :: pns_paid_iout = 0
 
 contains
 
@@ -271,6 +274,7 @@ contains
     integer :: ifirst, ilast, ia, ib
     if (.not. allocated(paid_zone)) allocate(paid_zone(n1))
     paid_zone(:) = .false.
+    pns_paid_iout = 0
     pns_conv_rin = 0.0d0
     pns_conv_rout = 0.0d0
     if (.not. bounce) return
@@ -280,6 +284,7 @@ contains
     call find_PNS_convective_region(omega2, ifirst, ilast, ia, ib)
     if (ia .eq. 0) return
     paid_zone(ia:ib) = .true.
+    pns_paid_iout = ib
     pns_conv_rin = x1(ia)
     pns_conv_rout = x1(ib)
   end subroutine pns_paid_region
