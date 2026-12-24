@@ -316,6 +316,7 @@ subroutine input_parser
         call refuse_removed_switch('pns_total_flux')
         call refuse_removed_switch('m1_turb_adiabatic')   ! b'
         call refuse_removed_switch('m1_turb_weight1')     ! E1
+        call refuse_removed_switch('pns_parcel_flux')     ! variant c
         if (parameter_exists('pns_total_form')) then
            call get_integer_parameter('pns_total_form',tempint)
            if (tempint.ne.2) stop "pns_total_form = 1 was removed (docs/STIR_PNS_log.tex): only form 2 is left"
