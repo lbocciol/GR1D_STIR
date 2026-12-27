@@ -680,7 +680,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
 
                  enddo
                  epannihil_sourceterm(k,i,j,1) = epannihil_sourceterms(j)/(implicit_factor*dts*alp2)
-                 epannihil_sourceterm(k,i,j,2) = epannihil_sourceterms(j+number_groups)/(implicit_factor*dts*X2)
+                 epannihil_sourceterm(k,i,j,2) = epannihil_sourceterms(j+number_groups)/(implicit_factor*dts*onealp*X2)
               enddo
               
            endif
@@ -787,7 +787,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
                     endif
                  enddo
                  ies_sourceterm(k,i,j,1) = ies_sourceterms(j)/(implicit_factor*dts*alp2)
-                 ies_sourceterm(k,i,j,2) = ies_sourceterms(j+number_groups)/(implicit_factor*dts*X2)
+                 ies_sourceterm(k,i,j,2) = ies_sourceterms(j+number_groups)/(implicit_factor*dts*onealp*X2)
               enddo
            endif
 

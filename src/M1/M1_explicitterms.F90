@@ -1090,7 +1090,7 @@ subroutine M1_explicitterms(dts,implicit_factor)
               flux_M1_scatter(k,i,j,2) = ies_sourceterms(j+number_groups)        
               
               ies_sourceterm(k,i,j,1) = ies_sourceterms(j)/(implicit_factor*dts*alp2)
-              ies_sourceterm(k,i,j,2) = ies_sourceterms(j+number_groups)/(implicit_factor*dts*X2)
+              ies_sourceterm(k,i,j,2) = ies_sourceterms(j+number_groups)/(implicit_factor*dts*onealp*X2)
 
            enddo
         enddo
