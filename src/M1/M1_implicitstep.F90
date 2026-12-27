@@ -628,6 +628,28 @@ subroutine M1_implicitstep(dts,implicit_factor)
                          (local_dJdF(j)*local_uup(1)+local_dHdF(j,1))*local_Jbar(j_prime)*R0ann)* &
                          nulibtable_inv_energies(j_prime)
 
+                    !dStdEprime, nux is its own antineutrino: Jbar, Hbar depend on NLsolve_x
+                    NL_jacobian(j,j_prime) = &
+                         NL_jacobian(j,j_prime) - &
+                         species_factor*implicit_factor*dts*alp2*4.0d0*pi*( &
+                         ((local_J(j)-nucubed)*local_uup(1) + local_H(j,1))*local_dJdE(j_prime)*R0pro - &
+                         local_dHdE(j_prime,1)*onethird*((nucubed-local_J(j))*R1pro + local_J(j)*R1ann) + &
+                         (sum(local_Hdown(j,:)*local_dHdE(j_prime,:))*local_uup(1) + &
+                         sum(local_Ltilde(j,1,:)*local_dHdE(j_prime,:)))*(R1pro-R1ann) - &
+                         (local_J(j)*local_uup(1)+local_H(j,1))*local_dJdE(j_prime)*R0ann)* &
+                         nulibtable_inv_energies(j_prime)
+
+                    !dStdFprime, nux is its own antineutrino: Jbar, Hbar depend on NLsolve_x
+                    NL_jacobian(j,j_prime+number_groups) = &
+                         NL_jacobian(j,j_prime+number_groups) - &
+                         species_factor*implicit_factor*dts*alp2*4.0d0*pi*( &
+                         ((local_J(j)-nucubed)*local_uup(1) + local_H(j,1))*local_dJdF(j_prime)*R0pro - &
+                         local_dHdF(j_prime,1)*onethird*((nucubed-local_J(j))*R1pro + local_J(j)*R1ann) + &
+                         (sum(local_Hdown(j,:)*local_dHdF(j_prime,:))*local_uup(1) + &
+                         sum(local_Ltilde(j,1,:)*local_dHdF(j_prime,:)))*(R1pro-R1ann) - &
+                         (local_J(j)*local_uup(1)+local_H(j,1))*local_dJdF(j_prime)*R0ann)* &
+                         nulibtable_inv_energies(j_prime)
+
                     !shibata eq. 4.19, alpha=r , evaluate, time by 4*pi*dt*alp*X2 and move to LHS for RF
                     epannihil_temp = -species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi*( - &
                          ((local_J(j)-nucubed)*local_uup(2) + local_H(j,2))* &
@@ -664,6 +686,28 @@ subroutine M1_implicitstep(dts,implicit_factor)
                          (sum(local_dHdowndF(j,:)*local_Hbar(j_prime,:))*local_uup(2) + &
                          sum(local_dLtildedF(j,2,:)*local_Hbar(j_prime,:)))*(R1pro-R1ann) - &
                          (local_dJdF(j)*local_uup(2)+local_dHdF(j,2))*local_Jbar(j_prime)*R0ann)* &
+                         nulibtable_inv_energies(j_prime)
+
+                    !dSrdEprime, nux is its own antineutrino: Jbar, Hbar depend on NLsolve_x
+                    NL_jacobian(j+number_groups,j_prime) = &
+                         NL_jacobian(j+number_groups,j_prime) - &
+                         species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi*( &
+                         ((local_J(j)-nucubed)*local_uup(2) + local_H(j,2))*local_dJdE(j_prime)*R0pro - &
+                         local_dHdE(j_prime,2)*onethird*((nucubed-local_J(j))*R1pro + local_J(j)*R1ann) + &
+                         (sum(local_Hdown(j,:)*local_dHdE(j_prime,:))*local_uup(2) + &
+                         sum(local_Ltilde(j,2,:)*local_dHdE(j_prime,:)))*(R1pro-R1ann) - &
+                         (local_J(j)*local_uup(2)+local_H(j,2))*local_dJdE(j_prime)*R0ann)* &
+                         nulibtable_inv_energies(j_prime)
+
+                    !dSrdFprime, nux is its own antineutrino: Jbar, Hbar depend on NLsolve_x
+                    NL_jacobian(j+number_groups,j_prime+number_groups) = &
+                         NL_jacobian(j+number_groups,j_prime+number_groups) - &
+                         species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi*( &
+                         ((local_J(j)-nucubed)*local_uup(2) + local_H(j,2))*local_dJdF(j_prime)*R0pro - &
+                         local_dHdF(j_prime,2)*onethird*((nucubed-local_J(j))*R1pro + local_J(j)*R1ann) + &
+                         (sum(local_Hdown(j,:)*local_dHdF(j_prime,:))*local_uup(2) + &
+                         sum(local_Ltilde(j,2,:)*local_dHdF(j_prime,:)))*(R1pro-R1ann) - &
+                         (local_J(j)*local_uup(2)+local_H(j,2))*local_dJdF(j_prime)*R0ann)* &
                          nulibtable_inv_energies(j_prime)
 
                  enddo

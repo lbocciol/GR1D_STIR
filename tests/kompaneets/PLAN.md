@@ -1,6 +1,6 @@
 # Kompaneets approximation for inelastic neutrino-nucleon scattering in GR1D
 
-**Status: step 0 of Part 5 done (branch `Kompa` created from `m1-opt` at 03497af, this file added). No Kompaneets code written yet. Baseline for all "unmodified code" comparisons: commit 37ca06a (`m1-opt` plus five fixes to the scattering terms, see the last section), not `m1-opt` itself. Next: cluster setup, then step 1.** Update this line as steps are finished.
+**Status: step 0 of Part 5 done (branch `Kompa` created from `m1-opt` at 03497af, this file added). No Kompaneets code written yet. Baseline for all "unmodified code" comparisons: the last commit on `Kompa` before step 1, "M1 implicit step: missing nux pair derivatives in the Jacobian" (`m1-opt` plus seven fixes to the scattering and pair terms, see the last section), not `m1-opt` itself. Next: cluster setup, then step 1.** Update this line as steps are finished.
 
 ## Context
 
@@ -120,7 +120,7 @@ The driver stops if `do_kompaneets` is set without the nuclear EOS or with an M1
 | 5 | cluster | driver and the four hook edits | C4-C9, then G1-G5 in order |
 | 6 | cluster | full runs | S0-S4 |
 
-Cluster setup before step 1: `make.inc` from `make.inc.template` (it is git-ignored) with `HAVE_NUC_EOS=1`, `HAVE_LAPACK=1`, `HAVE_OMP=1`, `HAVE_HDF5_OUTPUT=1`; build and keep one binary of commit 37ca06a as the reference for G1 and G2.
+Cluster setup before step 1: `make.inc` from `make.inc.template` (it is git-ignored) with `HAVE_NUC_EOS=1`, `HAVE_LAPACK=1`, `HAVE_OMP=1`, `HAVE_HDF5_OUTPUT=1`; build and keep one binary of the baseline commit (see the status line) as the reference for G1 and G2.
 
 Files in `tests/kompaneets/`: `Makefile` (targets `unit hook debug python gr1d`, compiler from the command line), `README.md`, `.gitignore`, `test_utils.F90`, `test_couplings.F90`, `test_flux.F90`, `test_implicit.F90`, `test_lab_mapping.F90`, `test_hook.F90`, `stub_nuc_eos.F90`, `ref_kompaneets.py` (exact integral and scheme port, numpy only; writes `reference/heating.dat`), `check_table.py` and `check_onestep.py` (h5py), `run_gr1d_short.sh`, `compare_runs.py`, `params/`. Each Fortran test is its own program ending in `stop 1` on failure, so `make -j unit` runs them at the same time, in seconds.
 
@@ -234,7 +234,7 @@ A run has failed if it stops early, prints NaN, "no tolerance after 100 iteratio
 
 ## Fixes made to the existing scattering terms (2026-12-27)
 
-Both routines now agree with a direct angular integral of the scattering term, boosted to the lab frame, to 1e-15. `master` and `m1-opt` still have all five problems.
+Both routines now agree with a direct angular integral of the scattering term, boosted to the lab frame, to 1e-15. `master` and `m1-opt` still have all seven problems.
 
 | Commit | Problem | Effect |
 |---|---|---|
@@ -243,5 +243,7 @@ Both routines now agree with a direct angular integral of the scattering term, b
 | 361dfe4 | `X2` instead of `invX2` in the momentum source (explicit) | about 1% of it at v = 0.1, X = 1.3; zero at rest |
 | ed57739 | momentum given to matter by scattering and pair terms too small by `alp` (both) | about 8% at 1e13, 15% at 3e14 g/cc after bounce |
 | 37ca06a | thick part of `local_L` added four times, on top of a closure already in `local_M` (both) | momentum source off by 20-60% (explicit), 3-8% (implicit) for the spectra tested |
+| 83d6bd0 | `local_dMdE`, `local_dMdF` lacked the factor 1/4 of nux (implicit) | Jacobian only: nux needed 6.0 iterations per solve just after bounce instead of 2.0, same solution to 1e-8 |
+| next commit | derivatives with respect to `local_Jbar`, `local_Hbar` missing for nux, which annihilates with itself (implicit, pair kernels only) | Jacobian only: slow or no convergence for strong pair coupling in a 6-group test; not run in GR1D |
 
-The last four together changed, after 300 steps from dumps at 1.7 / 42 ms after bounce (implicit / explicit scattering): temperature by up to 0.14% / 0.008%, group-summed neutrino energy density by 0.8% / 0.1%. The effect on a full run is not known: run the flag-off model once with `m1-opt` and once with 37ca06a before porting the fixes to `master`. The pair terms were corrected in the same way but not run (no such kernels in the tables here).
+7422b40 to 37ca06a together changed, after 300 steps from dumps at 1.7 / 42 ms after bounce (implicit / explicit scattering): temperature by up to 0.14% / 0.008%, group-summed neutrino energy density by 0.8% / 0.1%. The effect on a full run is not known: run the flag-off model once with `m1-opt` and once with the baseline before porting the fixes to `master`. The pair terms were corrected as well but not run in GR1D (no such kernels in the tables here).
