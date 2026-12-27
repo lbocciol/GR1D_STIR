@@ -63,7 +63,7 @@ u = g[1-b(1-e) f_L], a = g[e+b(1-e) f_R], q = g b(1-e) f_L f_R, and
 3. Finish with one frozen sweep (u = g(1-b f_L), a = g e(1-b f_R), q = 0): only positive arithmetic, number exact to round-off.
 4. Not converged, or any f > max(1, max f0)(1+1e-9) after the final sweep (not tighter than the tolerance of step 2, or round-off counts as a failure): if b < 1 on any edge, redo the step with b = 1 (the paper's isotropic form). If that also fails, halve dtau, still with b = 1, up to 2^6 sub-steps. Still failing: leave the group set unchanged and print a rate-limited warning.
 
-Prototypes (three independent codes): no failures in 20000 random states over T 0.1-50, rho 1e9-1e15, f 1e-90 to 1; 3-5 iterations on average; number to 8e-16. First failures at stiffness dt*Ghat/w ~ 1e6; GR1D reaches ~1e5. With the limit on h, the b = 1 redo and f up to 1.05 (one more code, 1e6 random states): no failed solve, number to 1e-15; b = 1 was needed in 1-17% of these deliberately extreme states, sub-steps in 1 of 1e5. On 15 post-bounce dumps of 18-group runs: no redo, no sub-step, largest f never increased.
+Prototypes (three independent codes): no failures in 20000 random states over T 0.1-50, rho 1e9-1e15, f 1e-90 to 1; 3-5 iterations on average; number to 8e-16. First failures at stiffness dt*Ghat/w ~ 1e6; GR1D reaches ~1e5. With the limit on h, the b = 1 redo and f up to 1.05 (one more code, 1e6 random states): no failed solve, number to 1e-15; b = 1 was needed in 1-17% of these deliberately extreme states, sub-steps in fewer than 1 of 1e5. On 15 post-bounce dumps of 18-group runs: no redo, no sub-step, f never above max(1, input).
 
 ## Part 3. Coupling to GR1D (fluid to lab)
 
