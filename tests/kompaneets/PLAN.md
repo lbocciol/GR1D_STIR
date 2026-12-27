@@ -1,6 +1,6 @@
 # Kompaneets approximation for inelastic neutrino-nucleon scattering in GR1D
 
-**Status: step 0 of Part 5 done (branch `Kompa` created from `m1-opt` at 03497af, this file added). No Kompaneets code written yet. Baseline for all "unmodified code" comparisons: commit 37ca06a (`m1-opt` plus five fixes to the scattering terms, see Known limits), not `m1-opt` itself. Next: cluster setup, then step 1.** Update this line as steps are finished.
+**Status: step 0 of Part 5 done (branch `Kompa` created from `m1-opt` at 03497af, this file added). No Kompaneets code written yet. Baseline for all "unmodified code" comparisons: commit 37ca06a (`m1-opt` plus five fixes to the scattering terms, see the last section), not `m1-opt` itself. Next: cluster setup, then step 1.** Update this line as steps are finished.
 
 ## Context
 
