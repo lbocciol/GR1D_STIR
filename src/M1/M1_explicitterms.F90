@@ -907,27 +907,15 @@ subroutine M1_explicitterms(dts,implicit_factor)
                    
               do ii=1,2
                  do jj=1,2
-                    !L^{ab}
+                    !L^{ab}: fluid projection of M^{ab}, which already has the closure in it
                     local_L(j,1,1) = local_L(j,1,1) + &
-                         (local_M(ii,jj)*local_littleh(1,ii)*local_littleh(1,jj))* &
-                         (1.5d0*M1chi_energy(j)-0.5d0) + &
-                         (local_littlehupup(1,1)*local_J(j)/3.0d0)* &
-                         (1.5d0-1.5d0*M1chi_energy(j))
+                         local_M(ii,jj)*local_littleh(1,ii)*local_littleh(1,jj)
                     local_L(j,1,2) = local_L(j,1,2) + &
-                         (local_M(ii,jj)*local_littleh(1,ii)*local_littleh(2,jj))* &
-                         (1.5d0*M1chi_energy(j)-0.5d0) + &
-                         (local_littlehupup(1,2)*local_J(j)/3.0d0)* &
-                         (1.5d0-1.5d0*M1chi_energy(j))
+                         local_M(ii,jj)*local_littleh(1,ii)*local_littleh(2,jj)
                     local_L(j,2,1) = local_L(j,2,1) + &
-                         (local_M(ii,jj)*local_littleh(2,ii)*local_littleh(1,jj))* &
-                         (1.5d0*M1chi_energy(j)-0.5d0) + &
-                         (local_littlehupup(2,1)*local_J(j)/3.0d0)* &
-                         (1.5d0-1.5d0*M1chi_energy(j))
+                         local_M(ii,jj)*local_littleh(2,ii)*local_littleh(1,jj)
                     local_L(j,2,2) = local_L(j,2,2) + &
-                         (local_M(ii,jj)*local_littleh(2,ii)*local_littleh(2,jj))* &
-                         (1.5d0*M1chi_energy(j)-0.5d0) + &
-                         (local_littlehupup(2,2)*local_J(j)/3.0d0)* &
-                         (1.5d0-1.5d0*M1chi_energy(j))
+                         local_M(ii,jj)*local_littleh(2,ii)*local_littleh(2,jj)
                  enddo
               enddo
 

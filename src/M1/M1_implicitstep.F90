@@ -491,46 +491,34 @@ subroutine M1_implicitstep(dts,implicit_factor)
 
                  do ii=1,2
                     do jj=1,2
-                       !L^{ab} -- thin limit and thick limit interpolated with chi!
+                       !L^{ab}: fluid projection of M^{ab}, which already has the closure in it
                        local_L(j,1,1) = local_L(j,1,1) + &
-                            (local_M(ii,jj)*local_littleh(1,ii)*local_littleh(1,jj))*(1.5d0*chi(j)-0.5d0) + &
-                            (local_littlehupup(1,1)*local_J(j)*onethird)*(1.5d0-1.5d0*chi(j))
+                            local_M(ii,jj)*local_littleh(1,ii)*local_littleh(1,jj)
                        local_dLdE(j,1,1) = local_dLdE(j,1,1) + &
-                            (local_dMdE(ii,jj)*local_littleh(1,ii)*local_littleh(1,jj))*(1.5d0*chi(j)-0.5d0) + &
-                            (local_littlehupup(1,1)*local_dJdE(j)*onethird)*(1.5d0-1.5d0*chi(j))
+                            local_dMdE(ii,jj)*local_littleh(1,ii)*local_littleh(1,jj)
                        local_dLdF(j,1,1) = local_dLdF(j,1,1) + &
-                            (local_dMdF(ii,jj)*local_littleh(1,ii)*local_littleh(1,jj))*(1.5d0*chi(j)-0.5d0) + &
-                            (local_littlehupup(1,1)*local_dJdF(j)*onethird)*(1.5d0-1.5d0*chi(j))
+                            local_dMdF(ii,jj)*local_littleh(1,ii)*local_littleh(1,jj)
 
                        local_L(j,1,2) = local_L(j,1,2) + &
-                            (local_M(ii,jj)*local_littleh(1,ii)*local_littleh(2,jj))*(1.5d0*chi(j)-0.5d0) + &
-                            (local_littlehupup(1,2)*local_J(j)*onethird)*(1.5d0-1.5d0*chi(j))
+                            local_M(ii,jj)*local_littleh(1,ii)*local_littleh(2,jj)
                        local_dLdE(j,1,2) = local_dLdE(j,1,2) + &
-                            (local_dMdE(ii,jj)*local_littleh(1,ii)*local_littleh(2,jj))*(1.5d0*chi(j)-0.5d0) + &
-                            (local_littlehupup(1,2)*local_dJdE(j)*onethird)*(1.5d0-1.5d0*chi(j))
+                            local_dMdE(ii,jj)*local_littleh(1,ii)*local_littleh(2,jj)
                        local_dLdF(j,1,2) = local_dLdF(j,1,2) + &
-                            (local_dMdF(ii,jj)*local_littleh(1,ii)*local_littleh(2,jj))*(1.5d0*chi(j)-0.5d0) + &
-                            (local_littlehupup(1,2)*local_dJdF(j)*onethird)*(1.5d0-1.5d0*chi(j))
+                            local_dMdF(ii,jj)*local_littleh(1,ii)*local_littleh(2,jj)
 
                        local_L(j,2,1) = local_L(j,2,1) + &
-                            (local_M(ii,jj)*local_littleh(2,ii)*local_littleh(1,jj))*(1.5d0*chi(j)-0.5d0) + &
-                            (local_littlehupup(2,1)*local_J(j)*onethird)*(1.5d0-1.5d0*chi(j))
+                            local_M(ii,jj)*local_littleh(2,ii)*local_littleh(1,jj)
                        local_dLdE(j,2,1) = local_dLdE(j,2,1) + &
-                            (local_dMdE(ii,jj)*local_littleh(2,ii)*local_littleh(1,jj))*(1.5d0*chi(j)-0.5d0) + &
-                            (local_littlehupup(2,1)*local_dJdE(j)*onethird)*(1.5d0-1.5d0*chi(j))
+                            local_dMdE(ii,jj)*local_littleh(2,ii)*local_littleh(1,jj)
                        local_dLdF(j,2,1) = local_dLdF(j,2,1) + &
-                            (local_dMdF(ii,jj)*local_littleh(2,ii)*local_littleh(1,jj))*(1.5d0*chi(j)-0.5d0) + &
-                            (local_littlehupup(2,1)*local_dJdF(j)*onethird)*(1.5d0-1.5d0*chi(j))
+                            local_dMdF(ii,jj)*local_littleh(2,ii)*local_littleh(1,jj)
 
                        local_L(j,2,2) = local_L(j,2,2) + &
-                            (local_M(ii,jj)*local_littleh(2,ii)*local_littleh(2,jj))*(1.5d0*chi(j)-0.5d0) + &
-                            (local_littlehupup(2,2)*local_J(j)*onethird)*(1.5d0-1.5d0*chi(j))
+                            local_M(ii,jj)*local_littleh(2,ii)*local_littleh(2,jj)
                        local_dLdE(j,2,2) = local_dLdE(j,2,2) + &
-                            (local_dMdE(ii,jj)*local_littleh(2,ii)*local_littleh(2,jj))*(1.5d0*chi(j)-0.5d0) + &
-                            (local_littlehupup(2,2)*local_dJdE(j)*onethird)*(1.5d0-1.5d0*chi(j))
+                            local_dMdE(ii,jj)*local_littleh(2,ii)*local_littleh(2,jj)
                        local_dLdF(j,2,2) = local_dLdF(j,2,2) + &
-                            (local_dMdF(ii,jj)*local_littleh(2,ii)*local_littleh(2,jj))*(1.5d0*chi(j)-0.5d0) + &
-                            (local_littlehupup(2,2)*local_dJdF(j)*onethird)*(1.5d0-1.5d0*chi(j))
+                            local_dMdF(ii,jj)*local_littleh(2,ii)*local_littleh(2,jj)
                     enddo
                  enddo
 
