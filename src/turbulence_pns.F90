@@ -1,6 +1,6 @@
 !-*-f90-*-
 ! PNS convection in STIR, step by step from standard STIR, with the gain region unchanged
-! (docs/STIR_master_dev.tex item 5; history of the tried variants in docs/STIR_PNS_log.tex).
+! (docs/Summary_of_changes.tex, Sec. 3.2).
 ! Step 1 (pns_paid): the PNS convective region of each step (find_PNS_convective_region), searched
 !   for only where rho > rho_pns_min (1e11) and behind the shock.
 ! Step 2 (pns_paid): in that region the gas pays for the buoyancy production (turbulence_sources).

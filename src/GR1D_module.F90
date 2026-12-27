@@ -178,12 +178,12 @@ module GR1D_module
   real*8,allocatable,save :: turb_rate(:)
   ! stress closure: P_t = rho R_rr = rho v_t^2, rho (R_tt + R_pp) = (1-c)/c P_t
   ! (c = 1/3 isotropic, c = 1/2 R_rr = 2 R_tt); sets the geometric momentum source
-  ! and the production term (docs/STIR_master_dev.tex)
+  ! and the production term (docs/Summary_of_changes.tex, Sec. 2)
   real*8 :: c_turb = 0.5d0
   ! 1: production -K [dv/dr + (1-c)/c v/r], paid by the gas; 0: no production
   integer :: turb_production = 1
-  ! PNS convection, step by step from standard STIR (turbulence_pns.F90, docs/STIR_master_dev.tex
-  ! item 5; the variants tried and removed are in docs/STIR_PNS_log.tex).
+  ! PNS convection, step by step from standard STIR (turbulence_pns.F90,
+  ! docs/Summary_of_changes.tex, Sec. 3.2).
   ! Step 1 + 2 (pns_paid): the PNS convective region of each step, the largest group of zones with
   ! zone-averaged (bv_nzones zones each side) omega^2 > -bv_eps_neutral g/H_P and rho > rho_pns_min
   ! (cgs; 1e11, the only boundary to the gain region), behind the shock; there the gas pays for the
@@ -200,10 +200,10 @@ module GR1D_module
   real*8 :: pns_paid_power = 0.0d0
   real*8,allocatable,save :: omega2_BV_local(:)
   real*8,allocatable,save :: w_trap(:)
-  ! E3 (docs/STIR_PNS_edge.tex; STIR_master_dev.tex item 8): in stable zones (omega^2 < 0) the buoyancy sink uses the
+  ! E3 (docs/Summary_of_changes.tex, Sec. 3.2): in stable zones (omega^2 < 0) the buoyancy sink uses the
   ! Ozmidov-limited length of the dissipation, v_t omega^2 min(Lambda, v_t/N), everywhere
   logical :: stable_buoy_ozmidov = .false.
-  ! E4 (docs/STIR_PNS_edge.tex; STIR_master_dev.tex item 5): penetration zone of width
+  ! E4 (docs/Summary_of_changes.tex, Sec. 3.2): penetration zone of width
   ! pns_penetration_fp * Lambda above the PNS region (Lambda at its outer zone); there, where
   ! omega^2 < 0, no buoyancy sink and the dissipation v_t^3/Lambda (no Ozmidov limit).
   ! 0: off (1/2 for mesa20); needs pns_paid

@@ -1,0 +1,329 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,longtable,array}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\pd}{\partial}
+\newcommand{\tw}[1]{\texttt{#1}}
+\title{GR1D \tw{master\_dev}: summary of changes with respect to \tw{master}}
+\date{2026-12-27}
+\sloppy
+\begin{document}
+\maketitle
+
+\noindent Compared states: \tw{master} at \tw{d5fbd0d} (``xg.h5 layout 2, legacy text recovery and output fixes'') and \tw{master\_dev} at the commit that adds this document. \tw{master\_dev} starts at the tip of \tw{master}, so it is a fast-forward of it: 14 commits and 17 files. The source code is 13 files, $+618/-56$ lines; the rest is the sample parameter file, \tw{.gitignore} and this document. The full source diff is \tw{git diff master master\_dev -- src}.
+
+\section{In short}
+\begin{itemize}
+\item \textbf{Runs without turbulence are not affected.} Every changed code path sits behind \tw{do\_turbulence} (parsing, allocation, output) or \tw{activate\_turbulence} (time step, fluxes, sources, M1). This is from reading the code; no bit-for-bit comparison with \tw{master} has been run.
+\item \textbf{Runs with STIR (\tw{do\_turbulence = 1}) change even with an unchanged parameter file.} \tw{master\_dev} fixes nine errors of the STIR of Couch et al.\ (2020) as implemented in GR1D by Boccioli et al.\ (2021) (``v1''). Eight of them act by default (Sec.~\ref{sec:default}); the ninth is the PNS model, which is off by default. The buoyancy stays free, as in v1. Results of STIR runs, and any calibration of \tw{alpha\_turb} made with \tw{master}, are therefore not carried over automatically.
+\item \textbf{A PNS-convection model is added, off by default} (Sec.~\ref{sec:pns}): new module \tw{src/turbulence\_pns.F90} plus E3 and E4 in \tw{src/turbulence.F90}. The gain region is standard STIR. The parameter set of the working model:
+\begin{verbatim}
+pns_paid = 1, rho_pns_min = 1.0d11, pns_paid_total = 1, pns_total_form = 2,
+pns_trap_weight = 1, stable_buoy_ozmidov = 1, pns_penetration_fp = 0.5d0
+\end{verbatim}
+\item \textbf{Options for the Sasaki \& Takiwaki (2024) setup}, off by default: \tw{rho\_buoy\_max}, \tw{bv\_abs\_geff}, \tw{lambda\_cap\_r}. The four turbulent diffusion coefficients become runtime parameters with unchanged defaults.
+\item \textbf{The input parser checks the new parameters} and stops if a removed PNS switch is set (Sec.~\ref{sec:parser}).
+\item \textbf{Documentation:} this file (\tw{docs/Summary\_of\_changes.tex} and its PDF). The new sample parameters are in \tw{sample\_parameter\_files/turbulence\_recommended\_params}.
+\end{itemize}
+
+\paragraph{Notation.}
+\begin{itemize}
+\item $K=v_t^2$, the radial turbulent rms velocity squared;
+\item $\Lambda=\min(\alpha_\Lambda H_P,\,r)$ with $H_P=P/(\rho\,\pd_r\Phi)$ and $\alpha_\Lambda=$ \tw{alpha\_turb};
+\item $\alpha$ is the lapse and $X=(1-2m/r)^{-1/2}$;
+\item the conserved variables are $D=X\rho W$, $\tau$, $S$ and $q_6=XW\rho K$ (GR) or $\rho K$ (Newtonian);
+\item GR1D evolves $\pd_tq+r^{-2}\pd_r[\alpha r^2X^{-1}F]=\Sigma$. In this convention the mass flux is $F_D=XW\rho v$, i.e.\ $X$ times the physical flux $W\rho v$.
+\end{itemize}
+Items 1--9 number the fixes; item 5 is the PNS model (Sec.~\ref{sec:pns}).
+
+\section{Changes active in every STIR run}\label{sec:default}
+\begin{center}
+{\small
+\begin{tabular}{l>{\raggedright}p{6.2cm}>{\raggedright}p{3.4cm}>{\raggedright\arraybackslash}p{4.6cm}}
+\toprule
+item & change & v1 (\tw{master}) & file(s)\\
+\midrule
+1 & energy diffusion in $T\,ds$ form & $\pd_r\epsilon$ & \tw{turbulence.F90}\\
+2 & $P_t=\rho v_t^2$ as a scalar flux & $q_6=XW\rho K$ & \tw{flux\_differences\_}\allowbreak\tw{HLLE.F90}\\
+3 & diffusion along proper length & factor $XW\rho$; no $X^{-2}$ in M1 & \tw{turbulence.F90}, \tw{M1\_}\allowbreak\tw{explicitterms.F90}\\
+4 & energy of masks and floor returned to the gas & lost & \tw{turbulence.F90}, \tw{Step.F90}\\
+6 & stress closure $c$ with geometric momentum source & no source & \tw{turbulence.F90}, \tw{Step.F90}\\
+7 & one velocity in $\omega^2$ & mixed $v$, $v_1$ & \tw{turbulence.F90}\\
+8 & dissipation length $\min(\Lambda, v_t/N)$ in stable zones, $\Delta t$ limit & $\Lambda$ & \tw{turbulence.F90}, \tw{driver.F90}\\
+9 & production $-K[\pd_rv+\frac{1-c}{c}\frac vr]$, paid by the gas & $-K\pd_rv_1$, free & \tw{turbulence.F90}\\
+\bottomrule
+\end{tabular}}
+\end{center}
+
+\subsection*{Item 1: turbulent energy diffusion in $T\,ds$ form (\tw{turb\_diff\_terms})}
+\begin{equation}
+\text{diffusive energy flux}\propto -D_\epsilon\Big(\pd_r\epsilon+P\,\pd_r\frac1\rho\Big)\qquad\text{instead of}\qquad -D_\epsilon\,\pd_r\epsilon ,
+\end{equation}
+with $D_\epsilon=\alpha_{t,\epsilon}v_t\Lambda$. The v1 flux does not vanish in an isentropic layer. In the PNS it carried energy outward where a well-mixed layer should carry none. The $Y_e$ and $K$ fluxes keep their form.
+
+\subsection*{Item 3: proper length in all turbulent diffusion fluxes}
+\begin{itemize}
+\item \textbf{Gas ($\epsilon$, $Y_e$, $K$).} The code flux is now $W\rho\,D_u\,\pd_ru$, i.e.\ $X$ times the physical flux $\rho W D_u X^{-1}\pd_ru$ along the proper length $dl=X\,dr$. This is the same convention as the mass flux. v1 used $XW\rho\,D_u\pd_ru$, a factor $X$ ($\approx1.1$--1.4 in the PNS) too large. Newtonian runs are unchanged.
+\item \textbf{Turbulent neutrino flux in M1.} It gets the factor of the ordinary diffusive flux:
+\begin{equation}
+F_{\nu,t}=-\alpha_\nu v_t\Lambda\,\pd_rE_\nu/X^2\quad\text{(GR)},
+\end{equation}
+where v1 had no $X^{-2}$.
+\end{itemize}
+
+\subsection*{Item 2: turbulent pressure in the HLLE fluxes}
+\begin{equation}
+F_S\mathrel{+}=\rho v_t^2,\qquad F_\tau\mathrel{+}=\rho v_t^2\,v ,
+\end{equation}
+from the reconstructed interface states $\rho_\pm$, $v_{t,\pm}$. v1 added $q_6=XW\rho K$, which in GR is not a scalar like $P$.
+
+\subsection*{Item 6: stress closure \tw{c\_turb} (default $1/2$) and the geometric momentum source}
+\begin{itemize}
+\item \textbf{Closure.} $P_t=\rho R_{rr}=\rho v_t^2$ and $\rho(R_{\theta\theta}+R_{\phi\phi})=\frac{1-c}{c}P_t$. Here $c=1/3$ is isotropic, and $c=1/2$ gives $R_{rr}=2R_{\theta\theta}$ (Couch et al.\ 2020; Sasaki \& Takiwaki 2024).
+\item \textbf{New source in the momentum equation} (\tw{turb\_source(:,2)}, added in all three RK stages in \tw{Step.F90}):
+\begin{equation}
+\Sigma_S\mathrel{+}=\frac{1-c}{c}\,\frac{\alpha P_t}{Xr}\ \ \text{(GR)},\qquad \frac{1-c}{c}\,\frac{\sqrt\gamma\,P_t}{r}\ \ \text{(Newtonian)} .
+\end{equation}
+\item \textbf{Why.} The $r^2$-weighted flux of a radial stress gives $\pd_rP_t+2P_t/r$. Without the source, v1 had a spurious inward force $-2P_t/r$. The net force is now $-\pd_rP_t$ for $c=1/3$ and $-(\pd_rP_t+P_t/r)$ for $c=1/2$.
+\end{itemize}
+
+\subsection*{Item 9: production term, paid by the gas (\tw{turb\_production}, default 1)}
+\begin{equation}
+\mathcal P=-K\Big[\pd_rv+\frac{1-c}{c}\frac vr\Big],\qquad
+\Sigma_{q_6}=\frac\alpha X\rho\mathcal P+\alpha X\rho(\mathcal B-\mathcal D),\qquad
+\Sigma_\tau=\alpha X\rho\,\mathcal D-\frac\alpha X\rho\mathcal P .
+\end{equation}
+\begin{itemize}
+\item \textbf{What changes from v1.}
+  \begin{itemize}
+  \item v1 used $\mathcal P=-K\pd_rv_1$, the weight $\alpha X$ for all terms, and no $\mathcal P$ in $\Sigma_\tau$.
+  \item The flux $P_tv$ in $F_\tau$ already gives the gas the work $+\frac\alpha X\rho\mathcal P$. Without the sink, the same work heated the gas \emph{and} fed $K$, an artificial entropy source (M\"uller 2019, Eqs.~10--12).
+  \item The weight $\alpha/X$ matches the flux weighting.
+  \end{itemize}
+\item \textbf{Unchanged:} the buoyancy $\mathcal B=v_t\omega^2\Lambda$ is still free; the dissipation still goes to the gas.
+\item \tw{turb\_production = 0} switches $\mathcal P$ off (the Sasaki \& Takiwaki fiducial model).
+\end{itemize}
+
+\subsection*{Item 8: dissipation length in stable layers, and its time-step limit}
+\begin{equation}
+\mathcal D=\frac{v_t^3}{\Lambda_{\rm diss}},\qquad
+\Lambda_{\rm diss}=\max\big[\min(\Lambda,\ v_t/\sqrt{-\omega^2}),\ 10^{-10}\,{\rm cm}\big]\ \text{where }\omega^2<0,\qquad \Lambda\ \text{elsewhere}
+\end{equation}
+(Sasaki \& Takiwaki 2024, Eq.~20). The dissipation is explicit and can now be fast, so \tw{SetTimeStep} adds $\Delta t\le\frac12\Lambda_{\rm diss}/v_t$ (\tw{turb\_rate} $=v_t/\Lambda_{\rm diss}$).
+
+\subsection*{Item 7: one velocity in the Brunt--V\"ais\"al\"a frequency (\tw{Brunt\_Vaisala})}
+\begin{equation}
+\omega^2=\frac{\alpha^2}{\rho hX^2}\,g_{\rm eff}\Big(\pd_r[\rho(1+\epsilon)]-\frac{\pd_rP}{c_s^2}\Big),\qquad g_{\rm eff}=\pd_r\Phi-v\,\pd_rv .
+\end{equation}
+\begin{itemize}
+\item In GR, $v$ is used both as the factor and in the gradient; Newtonian runs use $v_1$ in both. v1 mixed them ($v_1\pd_rv$ in GR, $v\pd_rv_1$ in Newtonian).
+\item The production term uses the same velocity.
+\item The computation is split into a prefactor \tw{bv\_pref} and the gradient term, so that step 3 can reuse the prefactor.
+\end{itemize}
+
+\subsection*{Item 4: energy of the masks and of the $q_6$ floor}
+\begin{itemize}
+\item \textbf{Masks} ($r<5$\,km, and $\pm2$ zones around the shock): $v_t=0$ as in v1. The turbulent energy evolved into a masked zone, $\Delta K=v_t^2$ (\tw{dK\_turb\_mask}), now goes back to the gas, $\tau\mathrel{+}=D\Delta K$ in \tw{Step}. In v1 it was lost.
+\item \textbf{No seed in masked zones.} The seed $v_t\leftarrow\max(v_t,\Delta t\,\omega^2\Lambda)$ is applied only outside the masks. In v1 it was also applied inside them and then removed. An intermediate version of \tw{master\_dev} returned that seed energy too, which heated the gas at $\sim8\times10^{49}$\,erg/s at 0.5\,s in mesa20; fixed in \tw{d0740fa}.
+\item \textbf{Shock mask after bounce only}, since \tw{ishock} is meaningless before bounce.
+\item \textbf{Floor.} If $q_6<0$ after an RK stage, $\tau\mathrel{+}=q_6$ before $q_6$ is set to 0 (v1: energy lost).
+\end{itemize}
+
+\subsection*{Diffusion coefficients as runtime parameters}
+\tw{alpha\_turb\_e}, \tw{alpha\_turb\_ye}, \tw{alpha\_turb\_K}, \tw{alpha\_turb\_nu} were compile-time constants; they are now parameters with the same default, $1/6$.
+
+\section{New options, off by default}
+\subsection{Sasaki \& Takiwaki (2024) setup}
+\begin{itemize}
+\item \tw{rho\_buoy\_max} (default $10^{99}$): no buoyancy source and no seed where $\rho$ exceeds it. Their setup, $10^{11}$, has no PNS convection.
+\item \tw{bv\_abs\_geff} (default 0): $|g_{\rm eff}|$ in $\omega^2$ (their Eq.~15).
+\item \tw{lambda\_cap\_r} (default 1, as v1): the cap $\Lambda\le r$. Setting it to 0 gives their Eq.~8. It also applies to the mixing length of the M1 turbulent flux.
+\end{itemize}
+
+\subsection{PNS convection (item 5; \tw{src/turbulence\_pns.F90})}\label{sec:pns}
+Each step changes only the PNS convective region; the gain region is standard STIR. The variants that were tried and not kept are listed in Sec.~\ref{sec:parser}.
+
+\paragraph{Step 1: the region (\tw{pns\_paid}).} \tw{find\_PNS\_convective\_region} averages $\omega^2$ over \tw{bv\_nzones} zones on each side with triangular weights (for the detection only), in units of $g/H_P$:
+\begin{equation}
+s_i=\frac{\langle\omega^2\rangle_i}{\alpha^2\,\pd_r\Phi/H_P} .
+\end{equation}
+\begin{itemize}
+\item \textbf{The region} is the largest contiguous group behind the shock with $s_i>-$\tw{bv\_eps\_neutral} and $\rho>$ \tw{rho\_pns\_min} ($10^{11}$).
+\item \textbf{The group must have} at least 3 zones, a zone with $\omega^2>0$, and an outer edge beyond 5\,km.
+\item \textbf{It is found anew each step}, after bounce only.
+\item \textbf{The density bound is the only boundary to the gain region}; density enters nowhere else.
+\end{itemize}
+
+\paragraph{Step 2: the gas pays for the buoyancy in the region.} $\Sigma_\tau\mathrel{-}=\alpha X\rho\,v_t\omega^2\Lambda$ in the region (\tw{paid\_active}); the production itself is unchanged. The power is output as \tw{pns\_paid\_power}.
+
+\paragraph{Step 3: trapped neutrinos in $\omega^2$ (\tw{pns\_paid\_total}).} In the region, $\omega^2$ is the code's operator for matter plus $w$ times equilibrium neutrinos. The equilibrium neutrinos are $\nu_e$ at $\mu_\nu$ from the EOS table, $\bar\nu_e$ at $-\mu_\nu$, and four heavy species at $\mu=0$:
+\begin{gather}
+e_{\rm tot}=\rho(1+\epsilon)+wE_\nu,\quad P_{\rm tot}=P+wP_\nu,\quad
+\omega^2=\beta\Big[\pd_re_{\rm tot}-\frac{\pd_rP_{\rm tot}}{c^2_{\rm tot}}\Big],\\
+\frac1{c^2_{\rm tot}}=\frac1{c_s^2}+\Big(\frac{\pd e_{\rm tot}}{\pd P_{\rm tot}}\Big)_{S,L,w}-\Big(\frac{\pd e}{\pd P}\Big)_{s,Y_e}.
+\end{gather}
+\begin{itemize}
+\item Here $S=s+ws_\nu$ and $L=Y_e+wY_\nu$. The last two terms come from one finite-difference Jacobian in $(\rho,T,Y_e)$, so $w=0$ gives the code's $\omega^2$ exactly.
+\item \textbf{The weight} is M1's trapping measure, $w=1-\langle a_{\rm asym}\rangle$, with $a_{\rm asym}=\tanh[1/(X^2\kappa\Delta r)]$ per group and species, averaged with the fluid-frame energy density. It falls through the neutrinospheres, so no density cut enters.
+\item \textbf{The region is found on this $\omega^2$}; outside it $\omega^2$ stays the matter value.
+\item \textbf{Requirements:} the nuclear EOS (\tw{eoskey = 3}) and M1. The evaluation is limited to after bounce, behind the shock and inside the M1 grid.
+\end{itemize}
+
+\paragraph{E3: Ozmidov length in the buoyancy sink (\tw{stable\_buoy\_ozmidov}).} Where $\omega^2<0$, everywhere:
+\begin{equation}
+v_t\,\omega^2\Lambda\ \to\ v_t\,\omega^2\Lambda_{\rm diss}=-v_t^2\sqrt{-\omega^2},
+\end{equation}
+since an eddy in a stable layer is displaced by at most $\approx v_t/N$. It needs no PNS switch.
+
+\paragraph{E4: penetration zone (\tw{pns\_penetration\_fp}$\,=f_p$, needs \tw{pns\_paid}).} In the zones with $r_{\rm out}<r\le r_{\rm out}+f_p\Lambda(r_{\rm out})$ and $\omega^2<0$:
+\begin{itemize}
+\item the buoyancy term is zero;
+\item $\Lambda_{\rm diss}=\Lambda$, i.e.\ no Ozmidov limit.
+\end{itemize}
+Here $r_{\rm out}$ is the outer edge of the region of this step (\tw{pns\_paid\_iout}). The mixing (diffusion) is unchanged. $f_p=1/2$ is set from one 3D snapshot (FLASH mesa20 at 136\,ms).
+
+\section{Parameters}
+All are read only for \tw{initial\_data = 'Collapse'} with \tw{do\_turbulence = 1}. ``Default changes results'' means the default differs from \tw{master}'s behaviour.
+\begin{center}
+{\small
+\begin{tabular}{>{\raggedright}p{4.4cm}l>{\raggedright}p{7.0cm}l}
+\toprule
+parameter & default & meaning & changes results\\
+\midrule
+\tw{c\_turb} & 0.5 & stress closure (item 6), in $(0,1]$ & yes\\
+\tw{turb\_production} & 1 & production $\mathcal P$, paid by the gas (item 9); 0: none & yes\\
+\tw{alpha\_turb\_e/ye/K/nu} & 1/6 & diffusion coefficients & no\\
+\tw{rho\_buoy\_max} & $10^{99}$ & no buoyancy or seed above this density & no\\
+\tw{bv\_abs\_geff} & 0 & $|g_{\rm eff}|$ in $\omega^2$ & no\\
+\tw{lambda\_cap\_r} & 1 & $\Lambda\le r$ & no\\
+\tw{pns\_paid} & 0 & PNS steps 1--2 & no\\
+\tw{pns\_paid\_total} & 0 & PNS step 3 (needs \tw{pns\_paid}, nuclear EOS, M1) & no\\
+\tw{rho\_pns\_min} & $10^{11}$ & region searched only where $\rho>$ this (g\,cm$^{-3}$) & no\\
+\tw{bv\_nzones} & 3 & detection: zones averaged on each side & no\\
+\tw{bv\_eps\_neutral} & 0.005 & detection: $s_i>-\varepsilon$ & no\\
+\tw{stable\_buoy\_ozmidov} & 0 & E3 & no\\
+\tw{pns\_penetration\_fp} & 0 & E4, width $f_p\Lambda$ (needs \tw{pns\_paid}) & no\\
+\tw{pns\_total\_form}, \tw{pns\_trap\_weight} & --- & accepted only as 2 and 1 (the kept choices) & no\\
+\bottomrule
+\end{tabular}}
+\end{center}
+The sample file \tw{sample\_parameter\_files/turbulence\_recommended\_params} lists the new parameters with their defaults.
+
+\section{Outputs}
+\begin{itemize}
+\item \tw{dat.h5} scalars (with \tw{pns\_paid}): \tw{r\_pns\_conv\_in}, \tw{r\_pns\_conv\_out} (cm; 0 if there is no region) and \tw{pns\_paid\_power} (erg/s). The edges are also written as \tw{r\_pns\_conv\_in.dat}, \tw{r\_pns\_conv\_out.dat} in the text output.
+\item \tw{xg.h5} (with \tw{pns\_paid\_total}): \tw{omega2\_BV\_local}, the matter $\omega^2$ (\tw{omega2\_BV} is the total-fluid value inside the region), and \tw{w\_trap}.
+\end{itemize}
+
+\section{Input checks and removed switches}\label{sec:parser}
+\begin{itemize}
+\item \textbf{The parser stops on inconsistent settings:} \tw{c\_turb} outside $(0,1]$; \tw{turb\_production} not 0 or 1; negative diffusion coefficients; \tw{pns\_paid\_total} without \tw{pns\_paid}, the nuclear EOS or M1; non-positive \tw{bv\_nzones}, \tw{bv\_eps\_neutral} or \tw{rho\_pns\_min} with \tw{pns\_paid}; negative \tw{pns\_penetration\_fp}, or a positive one without \tw{pns\_paid}.
+\item \textbf{Removed PNS variants are refused:} \tw{refuse\_removed\_switch} stops the run if any of them is set. These variants were tested and not kept, and their code is not in \tw{master\_dev}; the check makes an old parameter file fail instead of running silently without them:
+\begin{itemize}
+\item \tw{pns\_bv\_average}, \tw{pns\_cg}, \tw{pns\_cg\_total}, \tw{pns\_cg\_energy}, \tw{pns\_cg\_local};
+\item \tw{pns\_bv\_total}, \tw{pns\_total\_average}, \tw{pns\_overshoot}, \tw{pns\_total\_flux};
+\item \tw{m1\_turb\_adiabatic}, \tw{m1\_turb\_weight1}, \tw{pns\_parcel\_flux}.
+\end{itemize}
+\end{itemize}
+
+\section{Tests and results}
+The test runs and their analysis are not part of the repository.
+
+\paragraph{mesa20 against 3D FLASH (136\,ms after bounce).}
+\begin{itemize}
+\item With steps 1--3 the PNS layer convects about 50\,ms earlier than with standard STIR.
+\item Its peak $v_t$ is $8.5\times10^7$\,cm/s (3D: $1.04\times10^8$; standard STIR: $1.6\times10^7$), and $Y_e$ and the entropy slope move toward 3D.
+\item E3 and E4 extend the $v_t$ tail above the layer to 28.7\,km (3D: 30.6\,km). Neither changes the neutrinospheres, $L_\nu$ or the gain region by more than 1\%.
+\end{itemize}
+
+\paragraph{s19.0 against Fornax (Nagakura et al.\ 2020; old tables: Hempel SFHo + NuLib ng18).}
+\begin{itemize}
+\item \textbf{The model reproduces most of the convective $L_{\nu_x}$ boost.} The model over GR1D without STIR gives 1.30--1.43, against Fornax 3D over 1D 1.23--1.59 at 300--600\,ms. That is 90--106\% of the 3D boost (standard STIR: 85--98\%).
+\item \textbf{The remaining gap is already there without convection.} The model's $L_{\nu_x}$ is 0.74--0.82 of Fornax 3D. GR1D without STIR is 0.78--0.82 of Fornax 1D and 1.0--1.4\,MeV lower in $\langle E_{\nu_x}\rangle$, so that part is a difference between the codes.
+\item \textbf{Structure without convection:} the PNS radius agrees with Fornax 1D within 0.8--2.5\,km and $Y_e(M)$ within about 0.01--0.02.
+\item \textbf{The model's layer at 200\,ms:} $Y_e(M)$ within 0.013 of Fornax 3D, and the entropy plateau 4.65 against 4.69.
+\item \textbf{Not reproduced:} the full 3D PNS expansion (3 of 7--8\,km), the sign of the convective change of $\langle E_{\nu_x}\rangle$, and the full mixing of the layer after 300\,ms.
+\end{itemize}
+
+\paragraph{The same runs with \tw{SFHo\_low.h5} and \tw{NuLib\_SFHo\_noweakrates\_new\_ng12} (12 groups).} No code change is involved.
+\begin{itemize}
+\item Without STIR, $L_{\nu_x}$ moves to 0.86--0.90 of Fornax 1D at 400--600\,ms.
+\item The model's boost falls to 1.33--1.34, so the model against Fornax 3D stays at 0.77.
+\item The inner core deleptonizes faster: the new table's neutral-current scattering opacity in the core is about 2.4 times lower. Its rate is what diffusion with the table opacities gives, so it is not a numerical leak.
+\item Note for this table: its inelastic-scattering grid starts at $\eta=0.1$. With \tw{limit\_EoS\_table = 0} an outflow zone at $\eta$ just below 0.1 stops the run (\tw{M1\_update\_eas: Ieta too low 1}).
+\end{itemize}
+
+\section{Documentation and repository}
+\begin{itemize}
+\item \tw{docs/Summary\_of\_changes.tex} and its PDF (this document) are the only documentation added. The source comments of the new code point to its sections.
+\item \tw{.gitignore}: \tw{runs/}, \tw{Docs\_ignore/} (local development notes), \tw{3D\_1D\_Fornax/} and \tw{figures/} (local comparison data and plotting scripts), and the LaTeX auxiliary files in \tw{docs/}.
+\end{itemize}
+
+\section{Diff report, file by file}
+{\small
+\begin{longtable}{>{\raggedright}p{5.3cm}rr>{\raggedright\arraybackslash}p{8.0cm}}
+\toprule
+file & $+$ & $-$ & content\\
+\midrule
+\endhead
+\multicolumn{4}{l}{\emph{source code}}\\
+\tw{src/turbulence.F90} & 144 & 45 & items 1, 3 (gas fluxes), 4, 6--9; E3, E4; calls to the PNS module; split of $\omega^2$ into prefactor and gradient term\\
+\tw{src/turbulence\_pns.F90} & 292 & 0 & new module: region (step 1), \tw{paid\_active} (step 2), total-fluid $\omega^2$ and trapping weight (step 3), \tw{pns\_paid\_iout} (E4)\\
+\tw{src/input\_parser.F90} & 72 & 1 & new parameters, checks, \tw{refuse\_removed\_switch}\\
+\tw{src/GR1D\_module.F90} & 48 & 4 & new variables and parameters; $\alpha_{t,u}$ no longer constants\\
+\tw{src/Step.F90} & 17 & 0 & mask energy to the gas, momentum source in the three RK stages, floor energy from the gas\\
+\tw{src/hdf5\_output/}\newline\tw{output\_HDF5.F90} & 14 & 0 & \tw{omega2\_BV\_local}, \tw{w\_trap}, \tw{r\_pns\_conv\_in/out}, \tw{pns\_paid\_power}\\
+\tw{src/driver.F90} & 7 & 0 & time-step limit $\frac12\Lambda_{\rm diss}/v_t$\\
+\tw{src/output.F90} & 7 & 0 & text output of the region edges\\
+\tw{src/flux\_differences\_}\newline\tw{HLLE.F90} & 5 & 4 & $P_t=\rho v_t^2$ (item 2)\\
+\tw{src/allocate\_vars.F90},\newline\tw{src/initialize\_vars.F90} & 8 & 0 & the four new arrays\\
+\tw{src/M1/M1\_explicitterms.F90} & 3 & 2 & $X^{-2}$ in the turbulent $\nu$ flux; \tw{lambda\_cap\_r}\\
+\tw{src/Makefile} & 1 & 0 & \tw{turbulence\_pns.F90} (before \tw{turbulence.F90})\\
+\midrule
+\multicolumn{4}{l}{\emph{parameters and repository}}\\
+\tw{sample\_parameter\_files/}\newline\tw{turbulence\_recommended\_params} & 9 & 1 & new parameters with defaults\\
+\tw{.gitignore} & 7 & 0 & \tw{runs/}, \tw{Docs\_ignore/}, \tw{3D\_1D\_Fornax/}, \tw{figures/}, \tw{docs/*.aux}, \tw{.log}, \tw{.out}\\
+\midrule
+\multicolumn{4}{l}{\emph{documentation}}\\
+\tw{docs/Summary\_of\_changes.tex}, \tw{.pdf} & new & & this document\\
+\bottomrule
+\end{longtable}}
+
+\section{Commits}
+{\small
+\begin{longtable}{l>{\raggedright\arraybackslash}p{12.5cm}}
+\toprule
+commit & message\\
+\midrule
+\endhead
+\tw{f2dbc46} & STIR: $T\,ds$ energy diffusion, scalar $P_t$ in GR, proper-length diffusion, mask/floor energy returned\\
+\tw{b1675f2} & STIR: optional PNS window averaging of the Brunt--V\"ais\"al\"a gradients\\
+\tw{868bd54} & STIR: stress closure \tw{c\_turb} with its geometric momentum source; consistent, gas-paid production\\
+\tw{df494bf} & STIR: one velocity in the Brunt--V\"ais\"al\"a advective term\\
+\tw{1906680} & STIR: Ozmidov-limited dissipation length in stable layers, with its time-step limit\\
+\tw{bd1fe9a} & sample parfile: the new turbulence parameters\\
+\tw{760c972} & PNS BV averaging: \tw{bv\_average\_tpb}, start the averaging this long after bounce\\
+\tw{858b659} & STIR: runtime \tw{alpha\_turb\_e/ye/K/nu}; \tw{rho\_buoy\_max}, \tw{bv\_abs\_geff}, \tw{lambda\_cap\_r} options (Sasaki \& Takiwaki 2024 setup)\\
+\tw{d0740fa} & STIR: PNS averaging over the detected convective region; mask energy without the seed\\
+\tw{8cdc132} & STIR PNS: step-by-step PNS model (steps 1--3); averaging removed\\
+\tw{272a0f0} & STIR: Ozmidov length in the buoyancy sink of stable zones (E3)\\
+\tw{b485e22} & STIR PNS: penetration zone above the PNS convective layer (E4)\\
+\tw{7606411} & STIR PNS: refuse the removed variant-c switch \tw{pns\_parcel\_flux}\\
+--- & docs: \tw{Summary\_of\_changes.tex}; source comments point to it; \tw{.gitignore}\\
+\bottomrule
+\end{longtable}}
+\noindent The PNS window and region averaging added in \tw{b1675f2}, \tw{760c972} and \tw{d0740fa} was removed in \tw{8cdc132}. It is in the history but not in the final tree. The other removed variants were never committed to \tw{master\_dev}.
+
+\section{Not included}
+\begin{itemize}
+\item \textbf{Not in the repository:} the development notes, the test runs, the 3D comparison data (including the digitized figures of Nagakura et al.\ 2020) and the plotting scripts.
+\item \textbf{Open questions:}
+  \begin{itemize}
+  \item the sign of $v\pd_rv$ in $g_{\rm eff}$;
+  \item the gas energy equation uses the down-gradient matter flux in the PNS layer, while a total-fluid parcel carries an outward flux;
+  \item the remaining $L_{\nu_x}$ and $\langle E_{\nu_x}\rangle$ gaps to Fornax that are already present without convection;
+  \item the fast deleptonization of the inner core.
+  \end{itemize}
+\end{itemize}
+
+\end{document}

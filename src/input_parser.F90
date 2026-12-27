@@ -284,7 +284,7 @@ subroutine input_parser
         if (parameter_exists('rho_buoy_max')) call get_double_parameter('rho_buoy_max',rho_buoy_max)
         if (parameter_exists('bv_abs_geff')) call get_logical_parameter('bv_abs_geff',bv_abs_geff)
         if (parameter_exists('lambda_cap_r')) call get_logical_parameter('lambda_cap_r',lambda_cap_r)
-        ! PNS convection, step by step from standard STIR (docs/STIR_master_dev.tex item 5).
+        ! PNS convection, step by step from standard STIR (docs/Summary_of_changes.tex, Sec. 3.2).
         ! Step 1 + 2 (pns_paid): PNS region, searched for where rho > rho_pns_min, behind the shock;
         ! there the gas pays for the buoyancy production. Step 3 (pns_paid_total): omega^2 of matter
         ! + w trapped neutrinos (e + w E_nu, P + w P_nu, w = 1 - <a_asym>) in that region.
@@ -297,13 +297,13 @@ subroutine input_parser
         if (pns_paid_total .and. (eoskey.ne.3 .or. .not.do_M1)) stop "pns_paid_total needs the nuclear EOS and M1"
         if (pns_paid .and. (bv_nzones.lt.1 .or. bv_eps_neutral.le.0.0d0 .or. rho_pns_min.le.0.0d0)) &
              stop "pns_paid: need bv_nzones >= 1, bv_eps_neutral > 0 and rho_pns_min > 0"
-        ! E3 (docs/STIR_PNS_edge.tex): Ozmidov length in the buoyancy sink of stable zones
+        ! E3 (docs/Summary_of_changes.tex, Sec. 3.2): Ozmidov length in the buoyancy sink of stable zones
         if (parameter_exists('stable_buoy_ozmidov')) call get_logical_parameter('stable_buoy_ozmidov',stable_buoy_ozmidov)
-        ! E4 (docs/STIR_PNS_edge.tex): penetration zone above the PNS region
+        ! E4 (docs/Summary_of_changes.tex, Sec. 3.2): penetration zone above the PNS region
         if (parameter_exists('pns_penetration_fp')) call get_double_parameter('pns_penetration_fp',pns_penetration_fp)
         if (pns_penetration_fp.lt.0.0d0) stop "pns_penetration_fp must be >= 0"
         if (pns_penetration_fp.gt.0.0d0 .and. .not.pns_paid) stop "pns_penetration_fp needs pns_paid (the PNS region)"
-        ! PNS variants that were tried and removed (docs/STIR_PNS_log.tex; code on branch pns_attempts):
+        ! PNS variants that were tried and removed (docs/Summary_of_changes.tex, Sec. 6):
         ! refuse them instead of running silently without them
         call refuse_removed_switch('pns_bv_average')
         call refuse_removed_switch('pns_cg')
@@ -319,11 +319,11 @@ subroutine input_parser
         call refuse_removed_switch('pns_parcel_flux')     ! variant c
         if (parameter_exists('pns_total_form')) then
            call get_integer_parameter('pns_total_form',tempint)
-           if (tempint.ne.2) stop "pns_total_form = 1 was removed (docs/STIR_PNS_log.tex): only form 2 is left"
+           if (tempint.ne.2) stop "pns_total_form = 1 was removed: only form 2 is left"
         endif
         if (parameter_exists('pns_trap_weight')) then
            call get_integer_parameter('pns_trap_weight',tempint)
-           if (tempint.ne.1) stop "pns_trap_weight 2 and 3 were removed (docs/STIR_PNS_log.tex): w = 1 - <a_asym> only"
+           if (tempint.ne.1) stop "pns_trap_weight 2 and 3 were removed: w = 1 - <a_asym> only"
         endif
      endif
   endif
@@ -503,7 +503,7 @@ contains
 
  end subroutine get_logical_parameter
 
- ! a PNS switch that was removed (docs/STIR_PNS_log.tex): stop if it is set non-zero
+ ! a PNS switch that was removed (docs/Summary_of_changes.tex, Sec. 6): stop if it is set non-zero
  subroutine refuse_removed_switch(parname)
 
    implicit none
@@ -514,7 +514,7 @@ contains
    if (.not. parameter_exists(parname)) return
    call get_logical_parameter(parname,par)
    if (par) then
-      write(*,*) "parameter ", parname, " was removed: see docs/STIR_PNS_log.tex (code on branch pns_attempts)"
+      write(*,*) "parameter ", parname, " was removed (tried and not kept; docs/Summary_of_changes.tex, Sec. 6)"
       stop "removed PNS switch set"
    endif
 

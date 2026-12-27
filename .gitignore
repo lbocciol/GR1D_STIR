@@ -3,3 +3,9 @@ RunDir
 make.inc
 __pycache__/
 runs/
+Docs_ignore/
+docs/*.aux
+docs/*.log
+docs/*.out
+3D_1D_Fornax/
+figures/

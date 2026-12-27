@@ -41,7 +41,7 @@ end subroutine turb_diff_terms
 
 subroutine turbulence_sources
 
-   ! docs/STIR_master_dev.tex, Secs. 2-3. Buoyancy is free (not paid by the gas),
+   ! docs/Summary_of_changes.tex, Sec. 2. Buoyancy is free (not paid by the gas),
    ! dissipation goes to the gas, production is paid by the gas.
    use GR1D_module, only: x1, GR, v_turb, omega2_BV, v1, v, &
      alpha_turb, dphidr, press, rho, n1, ghosts1, turb_source, &
@@ -67,7 +67,7 @@ subroutine turbulence_sources
    ! tangential stress over radial stress, (R_tt + R_pp)/R_rr
    geo = (1.0d0 - c_turb)/c_turb
    pns_paid_power = 0.0d0
-   ! E4 (pns_penetration_fp, docs/STIR_PNS_edge.tex): penetration zone x1(ib) < r <= x1(ib) + f_p Lambda(ib)
+   ! E4 (pns_penetration_fp, docs/Summary_of_changes.tex): penetration zone x1(ib) < r <= x1(ib) + f_p Lambda(ib)
    ! above the PNS region of this step (ib its outermost zone, 0: none)
    ib = 0
    r_pen = 0.0d0
@@ -101,7 +101,7 @@ subroutine turbulence_sources
       diss(i) = v_turb(i)**3 / Lambda_diss
       turb_rate(i) = v_turb(i) / Lambda_diss
       buoy(i) = v_turb(i) * omega2_BV(i) * Lambda_mix
-      ! E3 (stable_buoy_ozmidov, docs/STIR_PNS_edge.tex): in stable zones the buoyancy sink uses the
+      ! E3 (stable_buoy_ozmidov, docs/Summary_of_changes.tex): in stable zones the buoyancy sink uses the
       ! Ozmidov-limited length of the dissipation, v_t omega^2 min(Lambda, v_t/N) = -v_t^2 N
       if (stable_buoy_ozmidov .and. omega2_BV(i) .lt. 0.0d0) &
            buoy(i) = v_turb(i) * omega2_BV(i) * Lambda_diss
@@ -192,7 +192,7 @@ subroutine Brunt_Vaisala(dts)
    ! PNS steps 1-2 (pns_paid): the PNS region of this step, where the gas pays for the buoyancy.
    ! Step 3 (pns_paid_total): the region is found on the omega2 of matter + w trapped neutrinos
    ! (e + w E_nu, P + w P_nu, w = 1 - <a_asym>), and inside it omega2 is that term; outside it
-   ! stays the matter one (docs/STIR_master_dev.tex item 5)
+   ! stays the matter one (docs/Summary_of_changes.tex, PNS step 3)
    if (pns_paid) then
       if (pns_paid_total) then
          omega2_BV_local = omega2_BV
