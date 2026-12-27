@@ -1,6 +1,6 @@
 # Kompaneets approximation for inelastic neutrino-nucleon scattering in GR1D
 
-**Status: step 0 of Part 5 done (branch `Kompa` created from `m1-opt` at 03497af, this file added). No Kompaneets code written yet. Baseline for all "unmodified code" comparisons: the last commit on `Kompa` before step 1, "M1 implicit energy coupling: wrong sign in the flux out of the top group" (03497af plus nine fixes, see the last section; `m1-opt` has the same fixes and the same `src/`). Next: cluster setup, then step 1.** Update this line as steps are finished.
+**Status: step 0 of Part 5 done (branch `Kompa` created from `m1-opt` at 03497af, this file added). No Kompaneets code written yet. Baseline for all "unmodified code" comparisons: commit 4c1018d (03497af plus nine fixes, see the last section; `m1-opt` has the same fixes and the same `src/`). Next: cluster setup, then step 1.** Update this line as steps are finished.
 
 ## Context
 
@@ -31,7 +31,7 @@ eps and T in MeV, m = 939 MeV, N = n, p. sigma0 = 2 G_F^2 (hbar c)^2/(3 pi) = 1.
 - kappa_N = sigma0 (V^2+5A^2) n_N eps^2 (Eq. 17), n_N = rho X_N/amu.
 - **df/dt = eps^-2 d/deps { Gamma [T df/deps + f - b f^2] }**, Gamma = c (eps^4/m) sum_N kappa_N R_N (Eqs. 41/42, 46/47).
 - Correction: lambda_N = a_N eps/m - b_N T/m (Eq. 45), a = 8(2-delta)/(3-delta), b_N = (50-22 delta)/(3-delta). The paper's 1-lambda turns negative near 180 MeV (anti-diffusion; GR1D's top interface is at 225 MeV). **Default: R_N = (1+b_N T/m)/(1+a_N eps/(2m))^2**, equal to 1-lambda at first order and always positive. `icorr`: 0 none, 1 paper (floored at 0), 2 default. A module constant, not a run parameter.
-- Anisotropy (Eqs. 30/46): b = 1 - aH h^2 - aK k^2, aH = 3(1-delta)/(3-delta), aK = 2 delta/(3-delta), h = |H|/J, k = (3 chi-1)/2; aH + aK = 1, so b = 0 for a beam. Per edge use h_L h_R and k_L k_R, Gamma_N-weighted, clipped to [0,1].
+- Anisotropy (Eqs. 30/46): b = 1 - aH h^2 - aK k^2, aH = 3(1-delta)/(3-delta), aK = 2 delta/(3-delta), h = |H|/J, k = (3 chi-1)/2; aH + aK = 1, so b = 0 for a beam. **Limit h_j to min(h_j, max(0, 1-f_j)), the largest flux Pauli blocking allows:** in nearly full groups b < 1 would otherwise move the zero-flux limit to 1/b > 1. Per edge use h_L h_R and k_L k_R, Gamma_N-weighted, clipped to [0,1].
 - Matter heating (Eqs. 44/49): discrete form sum_edges F (eps_{j+1}-eps_j), identical to the energy lost by the J_j.
 - **Not added:** dH/dt = -sigma_tr n c x^2 H (Eq. 37). `eas(:,:,:,3)` already contains it (equal to n_N sigma_tr within 0.5% at low energy and density).
 - Suppression switch (`kompaneets_suppression = 1`; reproduces the table to 0.4% from 1e9 to 5e14 g/cc where nucleons are free): n_N -> n_N xi/sqrt(1+xi^2), xi = 3T/(2 E_F), E_F = (hbar c)^2/(2 m_u) (3 pi^2 n_N)^(2/3); and A^2 -> S_A A^2 in all couplings, S_A = 1/(1+A(1+B exp(-C))), n = n_b in fm^-3, A = 920 n (1-Ye+Ye^2)/T^1.22, B = 3.05/T^0.75, C = 6140 n Ye(1-Ye)/T^0.5 + 1.5e13 n^4/T^6.
@@ -54,29 +54,41 @@ This is the paper's flux with ln[f/(1-f)] interpolated linearly to the edge. It 
 | 2/4.5 | +171% | -66% | +2.8% |
 | 3/3.5 | +632% | -50% | +2.6% |
 
-Time integration: out-rate times dt reaches 1e2-1e3 at rho >= 1e13, so backward Euler with Newton. With g = dtau Ghat, e = e^-z, per edge:
+Time integration: out-rate times dt reaches 1e2-4e3 at rho >= 1e13 (3.7e3 at the centre of real dumps), so backward Euler with Newton. With g = dtau Ghat, e = e^-z, per edge:
 u = g[1-b(1-e) f_L], a = g[e+b(1-e) f_R], q = g b(1-e) f_L f_R, and
 (w_j+a_j+u_{j-1}) f_j - u_j f_{j+1} - a_{j-1} f_{j-1} = w_j f0_j + q_j - q_{j-1}.
-0. Input guard: GR1D can hand over f slightly above 1 (`M1_implicitstep.F90:582`) or as low as 1e-100. Limit f to [1e-90, 1-1e-12] only where logs are taken and for the first iterate; the right-hand side keeps the true w f0, so number is still exact.
+0. Input guard: GR1D can hand over f slightly above 1 (comment at `M1_implicitstep.F90:570-573`; see Known limits) or as low as 1e-100. Limit f to [1e-90, 1-1e-12] only where logs are taken and for the first iterate; the right-hand side keeps the true w f0, so number is still exact.
 1. Eliminate without subtraction: what_1 = w_1, p_j = what_j+a_j, what_{j+1} = w_{j+1}+u_j what_j/p_j, r_{j+1} += a_j r_j/p_j; back: f_j = (r_j+u_j f_{j+1})/p_j.
-2. Clip iterates to [0, 1]; converge on max|df|/max(f,1e-90) < 1e-9, at most 30 iterations.
+2. Clip iterates to [0, 1]; converge on max|df|/max(f,1e-90) < 1e-9, where df is the change between two *clipped* iterates (with unclipped ones every input with f > 1 fails); at most 30 iterations.
 3. Finish with one frozen sweep (u = g(1-b f_L), a = g e(1-b f_R), q = 0): only positive arithmetic, number exact to round-off.
-4. Not converged, or any f > max(1, max f0) after the final sweep: halve dtau, up to 2^6 sub-steps. Still failing: leave the group set unchanged and print a rate-limited warning.
+4. Not converged, or any f > max(1, max f0)(1+1e-9) after the final sweep (not tighter than the tolerance of step 2, or round-off counts as a failure): if b < 1 on any edge, redo the step with b = 1 (the paper's isotropic form). If that also fails, halve dtau, still with b = 1, up to 2^6 sub-steps. Still failing: leave the group set unchanged and print a rate-limited warning.
 
-Prototypes (three independent codes): no failures in 20000 random states over T 0.1-50, rho 1e9-1e15, f 1e-90 to 1; 3-5 iterations on average; number to 8e-16. First failures at stiffness dt*Ghat/w ~ 1e6; GR1D reaches ~1e5.
+Prototypes (three independent codes): no failures in 20000 random states over T 0.1-50, rho 1e9-1e15, f 1e-90 to 1; 3-5 iterations on average; number to 8e-16. First failures at stiffness dt*Ghat/w ~ 1e6; GR1D reaches ~1e5. With the limit on h, the b = 1 redo and f up to 1.05 (one more code, 1e6 random states): no failed solve, number to 1e-15; b = 1 was needed in 1-17% of these deliberately extreme states, sub-steps in 1 of 1e5. On 15 post-bounce dumps of 18-group runs: no redo, no sub-step, largest f never increased.
 
 ## Part 3. Coupling to GR1D (fluid to lab)
 
-Placement: after `M1_implicitstep`, before `M1_conservativeupdate` (`Step.F90:456-460`). Same T and Ye as `eas`, one matter update, `M1_implicitstep.F90` untouched. In a toy steady state against a fully coupled solve the group errors were 0.06-1% (1e10 to 1e13 g/cc), better than placing it before the transport except at 1e13 (0.19% against 0.13%); feeding it in explicitly is unstable.
+Placement: after `M1_implicitstep`, before `M1_conservativeupdate` (`Step.F90:456-460`). Same T and Ye as `eas`, one matter update, `M1_implicitstep.F90` untouched. In a toy steady state against a fully coupled solve the group errors were 0.06-1% (1e10 to 1e13 g/cc), better than placing it before the transport except at 1e13 (0.19% against 0.13%).
+
+No stage of the step is in the fluid frame: E and F are lab-frame throughout, fluid moments are computed from them and never written back, and only sources are converted. `M1_explicitterms` is no exception, so putting the term there would not help consistency (toy model):
+
+| Placement | Stability | Other |
+|---|---|---|
+| explicit rate in `M1_explicitterms` | unstable from about 1e12 g/cc | |
+| own implicit solve there, passed on through `D_M1` | up to a Courant number of 0.5, which is phase 3's `cffac` | biased steady state; can make E negative and trigger the repairs in `M1_implicitstep`, which break number conservation |
+| **own implicit solve after the transport (used)** | up to 0.95, the largest tested | smallest error |
 
 Group energies are fluid-frame; E, F are lab-frame. Per zone k and species i (W, v, X, alp chosen as in `M1_implicitstep.F90:212-260`, including non-GR and `v_order=0`; g_i = 4 for nux, 1 otherwise):
 1. J = `q_M1_fluid(k,i,:,1)`, f = J*`M1_moment_to_distro`/g_i, h = X |`q_M1_fluid(k,i,:,2)`|/(W J), chi = `q_M1_extra(k,i,:,4)`.
 2. dtau = alp dts/W. The kernel returns Gamma/c in MeV^3 cm^-1, so dtau*Gamma = (Gamma/c) * `nulib_opacity_gf` * dtau. After `M1_init`, `nulibtable_energies/etop/ebottom` are in code units (divide by `nulib_energy_gf`); `nulibtable_ewidths` is still in MeV. Solve for f*. J* = g_i f* `M1_moment_to_distro_inverse`, dJ = J*-J.
 3. The fluid-frame source is isotropic, S^a = s u^a (as GR1D's emissivity: `alp*W*eta`, `alp*X*W*v*eta`), hence **dE = W^2 dJ, dF = X W^2 v dJ**.
-4. Guard: if dJ < 0 and (E+dE <= 0 or |F+dF|/X > E+dE), use dE = E(J*/J-1), dF = F(J*/J-1).
-5. Matter: `M1_matter_source(k,2) -= sum(dF)/(X*dts)`, `M1_matter_source(k,3) -= sum(dE)/dts`, `(k,4)` unchanged (no lepton exchange).
-6. Keep consistent: recompute `q_M1_fluid(1:2)` with the formula of `M1_implicitstep.F90:1408-1415`; `energy_nu += 4pi sum(dE)`, `mom_nu += 4pi sum(dF)`, `press_nu += 4pi sum(q_M1(3) dE)/X^4` (same powers as `M1_implicitstep.F90:1464-1466`; read by `con2GR` and `GR_alp` right after). `ynu` and restart files need nothing.
+4. Safeguard, with Fh = F/X, d = 1e-8 and E - v Fh = J + v H > 0:
+   - First, per zone and species, dJ -> theta dJ in all groups, theta = min(1, min_j (1-1e-6)(E - v Fh)_j/(-dJ_j)) over the groups with dJ_j < 0. This keeps sum(dJ/eps) = 0.
+   - Then, in a group with dJ < 0 and (E+dE <= 0 or |Fh+dFh| > E+dE): N = E - v Fh + dJ, s = sign(Fh+dFh), E' = N/(1 - v s (1-d)), Fh' = s (1-d) E'; use dE = E'-E, dF = X (Fh'-Fh).
+   - Number is exact, because W(E - v Fh)/eps is the lab-frame number density and changes by W dJ/eps. Do not scale E and F by J*/J instead: that loses number, by a fraction v h of the change.
+5. Matter, with the dE and dF actually used (after step 4): `M1_matter_source(k,2) -= sum(dF)/(X*dts)`, `M1_matter_source(k,3) -= sum(dE)/dts`, `(k,4)` unchanged (no lepton exchange).
+6. Keep consistent: recompute `q_M1_fluid(1:2)` with the formula of `M1_implicitstep.F90:1440-1447`; `energy_nu += 4pi sum(dE)`, `mom_nu += 4pi sum(dF)`, `press_nu += 4pi sum(q_M1(3) dE)/X^4` (same powers as `M1_implicitstep.F90:1496-1498`, whatever they are at the time, see Known limits; read by `con2GR` and `GR_alp` right after). `ynu` and restart files need nothing.
 7. The recomputed J differs from J* by (p-v^2) v^2 W^4 dJ, p = q_M1(3)/X^2, because the Eddington factor is frozen: at most 0.1% of dJ at v = 0.03, 1% at 0.1, 10% at 0.3. Accepted. Check number conservation on J*, and take the heating from dJ, never from a flux recomputed from the final f.
+8. Count the events: theta < 1, safeguarded groups, solves redone with b = 1, sub-stepped and failed solves, and keep the largest input f. Print them at most every 100 steps, like the other M1 warnings.
 
 X_n, X_p come from one `nuc_eos_full` call per zone (keytemp=1, outputs 10 and 11, as in `M1_updateeas.F90:118`), because `massfrac_n/p` lag the hydro step and are zero right after a restart.
 
@@ -90,7 +102,7 @@ module kompaneets_kernels
   kom_couplings(iN, SA, c1, dN, a, b, aH, aK)               ! c1 = V^2+5 S_A A^2
   kom_grid(ng, ebot, etop, ecen, w, h, eint, theta)
   kom_gamma(ng, eint, T, nn, np, SA, sigma0, icorr, Gam, wn) ! Gamma/c; wn = neutron share
-  kom_blocking(ng, hflux, chi, SA, wn, bedge)
+  kom_blocking(ng, f, hflux, chi, SA, wn, bedge)             ! limits hflux to 1-f
   kom_edge_rates(ng, h, theta, f, T, Gam, ghat, ez)
   kom_flux(ng, f, ghat, ez, bedge, Flx)                      ! tests and diagnostics
   kom_tridiag(n, w, a, u, rhs, x)
@@ -117,7 +129,7 @@ The driver stops if `do_kompaneets` is set without the nuclear EOS or with an M1
 | 2 | cluster | `kom_edge_rates`, `kom_flux` | P1 (flux), P6, A1-A11 |
 | 3 | cluster | `kom_tridiag`, `kom_implicit` | P1-P5, P7-P11, both builds |
 | 4 | cluster | `kom_fluid_to_lab` | C1-C3, both builds |
-| 5 | cluster | driver and the four hook edits | C4-C9, then G1-G5 in order |
+| 5 | cluster | driver and the four hook edits | C4-C9, then G1-G6 in order |
 | 6 | cluster | full runs | S0-S4 |
 
 Cluster setup before step 1: `make.inc` from `make.inc.template` (it is git-ignored) with `HAVE_NUC_EOS=1`, `HAVE_LAPACK=1`, `HAVE_OMP=1`, `HAVE_HDF5_OUTPUT=1`; build and keep one binary of the baseline commit (see the status line) as the reference for G1 and G2.
@@ -167,11 +179,11 @@ Heating error in % against the exact integral, icorr = 0 / 1 / 2 (fine: 4000 uni
 |---|---|---|
 | P1 | Fermi-Dirac at T, eta in +-50: zero flux; one stiff step leaves E unchanged | 4 machine eps; 1e-11 |
 | P2, P3 | number conserved; dE = -sum F h with F from cumulative sums | 1e-14; 1e-12 |
-| P4 | 0 < f <= 1, no solver error, at most 15 iterations | exact |
+| P4 | 0 < f <= max(1, input); no failed solve once the b = 1 redo and the sub-steps are allowed; on average at most 6 iterations | 1e-9; exact; - |
 | P5 | 200 growing steps relax to FD(T, same number); free energy never rises | 1e-9; 1e-13 |
 | P6 | b = 0: linear, zero flux for exp(-eps/T), non-zero for FD with eta = 3 | - |
 | P7, P8 | stiffness 1e-3 to 1e5 converges; at 1e9 either a valid f or f unchanged plus an error code | - |
-| P9 | groups at 1e-90 (top, bottom, single full, alternating) and one group at f = 1.01: no FPE, f > 0, number (the f = 1.01 case is not prototyped yet) | 1e-14 |
+| P9 | groups at 1e-90 (top, bottom, single full, alternating) one group at f = 1+6e-4, 1.01 and 1.05, and nearly full groups out of equilibrium with b < 1: no FPE, f > 0, f <= max(1, input) to 1e-9, number | 1e-13 |
 | P10 | first-order in time (T=3, T_nu=5.5, rho=1e13, 1-256 sub-steps) | 0.9-1.05 |
 | P11 | matter heats if and only if T_nu > T (abs(T_nu/T-1) > 0.15) | - |
 | P12 | R_N: icorr 2 positive to 340 MeV, icorr 1 zero at 173 (n)/168 (p) MeV for T->0, no NaN when floored | - |
@@ -184,15 +196,16 @@ Heating error in % against the exact integral, icorr = 0 / 1 / 2 (fine: 4000 uni
 |---|---|
 | C1 | v = 0: dE = dJ, dF = 0 exactly |
 | C2 | random E, F, v to 0.5: W(dE - v dF/X) = W dJ to 1e-14 |
-| C3 | after the guard E > 0 and abs(F)/X <= E always; unguarded J mismatch equals the formula of Part 3 step 7 |
+| C3 | after the safeguard E > 0, abs(F)/X <= E and W(dE - v dF/X) = W dJ to 1e-13 always, including states with theta < 1; unguarded J mismatch equals the formula of Part 3 step 7 |
 | C4 | `energy_nu`, `mom_nu`, `press_nu` equal a fresh sum over `q_M1`, to 1e-13 (X = 1.3, so a wrong power of X shows) |
 | C5 | `M1_matter_source(k,3)*dts = -sum dE`, `(k,2)*dts = -sum dF/X`, `(k,4)` unchanged |
 | C6, C7 | grid units consistent with `M1_moment_to_distro`; nux with g = 4 equals nue at J/4 |
 | C8, C9 | 1, 2, 8 threads bit-identical; ghosts, zones beyond `M1_imaxradii` and unevolved species untouched |
 | G1 | unmodified code, 1 against 8 threads: bit-identical, otherwise its noise is the tolerance below (3 against 4 threads was bit-identical over 300 steps, 2026-12-27) |
 | G2 | unmodified binary against `Kompa` with the flag absent and with 0, 20 steps in each phase: `h5diff` empty |
-| G3 | one step on and off from the same dump: per zone and species sum(dE/eps) = 0 to 1e-10, dF = X v dE to 1e-6, matter gains -4 pi sum dE |
+| G3 | one step on and off from the same dump: per zone and species sum((dE - v dF/X)/eps) = 0 to 1e-10, dF = X v dE to 1e-6 where the safeguard did not act, matter gains -4 pi sum dE |
 | G4, G5 | flag on: thread count as G1; two restarts from one dump bit-identical |
+| G6 | flag on and off for 3 ms from a dump just before bounce: the largest nue f with the flag on exceeds the flag-off value by less than 1e-4 |
 
 G tests restart from a dump and set `ntmax` to N0+1 or N0+20; the code writes a restart file on exit, which is compared. Unit and hook tests run twice: `-O2`, and `-O0 -g -fcheck=all -ffpe-trap=invalid,zero,overflow -finit-real=snan`. Full GR1D in debug: G3 only, `make DEBUG=1 HAVE_OMP=0`, no FPE traps.
 
@@ -227,6 +240,8 @@ A run has failed if it stops early, prints NaN, "no tolerance after 100 iteratio
 ## Known limits
 
 - **Meaning of J_j (largest).** The scheme takes J_j as the value at the bin centre, as GR1D's emissivity does. If transport makes it closer to a bin average, heating is overestimated by 20-60% on 12 groups and 5-17% on 18. Repeat one run with an 18-group table if available.
+- **nue f slightly above 1 around bounce.** In all full 18-group runs checked, the central nue f is above 1 for about 2.5 ms around bounce, by 3e-4 to 6e-4 at most. The frame conversion is not the cause: the lab-frame value is above 1 too, at |v| < 1e-4. Likely cause, not proven: advection (upwinded interface velocities) and energy-group coupling (centred dv/dr and v/r) use different discrete divergences, 13-18% apart in the innermost zone shortly before bounce; the size of the excess was not reproduced. Kompaneets handles such input and conserves number, but does not remove an excess that transport keeps feeding.
+- Two existing issues, left unchanged by the user's decision (2026-12-27): `press_nu` (`M1_implicitstep.F90:1496`) is P_rr/X^4, while `GR_alp` needs P_rr/X^2 (X^2 up to about 1.18); and the `M1_nux_*spectra*` output holds 4f, so it reads up to 2 where f is 0.5.
 - Weak magnetism is absent (about +-17% at 54 MeV for nu/anti-nu, largely cancelling for nux) but present in NuLib's elastic opacity.
 - Matter T is held fixed during the solve, as for absorption.
 - `M1_heat_fac` /= 1 also scales this heating in the gain region.
@@ -246,6 +261,6 @@ Both routines now agree with a direct angular integral of the scattering term, b
 | 83d6bd0 | `local_dMdE`, `local_dMdF` lacked the factor 1/4 of nux (implicit) | Jacobian only: nux needed 6.0 iterations per solve just after bounce instead of 2.0, same solution to 1e-8 |
 | 407741e | derivatives with respect to `local_Jbar`, `local_Hbar` missing for nux, which annihilates with itself (implicit, pair kernels only) | Jacobian only: slow or no convergence for strong pair coupling in a 6-group test; not run in GR1D |
 | 5a90124 | flux row of group 2 divided by F instead of E when the lowest groups are in trouble (implicit energy coupling only) | Jacobian only |
-| next commit | `1+` instead of `1-` in the flux out of the top group (implicit energy coupling only) | that term 5 times too small with 12 groups, 9 times with 18 |
+| 4c1018d | `1+` instead of `1-` in the flux out of the top group (implicit energy coupling only) | that term 5 times too small with 12 groups, 9 times with 18 |
 
 7422b40 to 37ca06a together changed, after 300 steps from dumps at 1.7 / 42 ms after bounce (implicit / explicit scattering): temperature by up to 0.14% / 0.008%, group-summed neutrino energy density by 0.8% / 0.1%. The effect on a full run is not known: run the flag-off model once with 03497af (`m1-opt` before the fixes) and once with the baseline before porting the fixes to `master`. The pair terms were corrected as well but not run in GR1D (no such kernels in the tables here).
