@@ -1,6 +1,6 @@
 # Kompaneets approximation for inelastic neutrino-nucleon scattering in GR1D
 
-**Status: step 0 of Part 5 done (branch `Kompa` created from `m1-opt` at 03497af, this file added). No Kompaneets code written yet. Baseline for all "unmodified code" comparisons: commit ff6699d (`m1-opt` plus the `local_dJdF` fix), not `m1-opt` itself. Next: cluster setup, then step 1.** Update this line as steps are finished.
+**Status: step 0 of Part 5 done (branch `Kompa` created from `m1-opt` at 03497af, this file added). No Kompaneets code written yet. Baseline for all "unmodified code" comparisons: commit 37ca06a (`m1-opt` plus five fixes to the scattering terms, see Known limits), not `m1-opt` itself. Next: cluster setup, then step 1.** Update this line as steps are finished.
 
 ## Context
 
@@ -120,7 +120,7 @@ The driver stops if `do_kompaneets` is set without the nuclear EOS or with an M1
 | 5 | cluster | driver and the four hook edits | C4-C9, then G1-G5 in order |
 | 6 | cluster | full runs | S0-S4 |
 
-Cluster setup before step 1: `make.inc` from `make.inc.template` (it is git-ignored) with `HAVE_NUC_EOS=1`, `HAVE_LAPACK=1`, `HAVE_OMP=1`, `HAVE_HDF5_OUTPUT=1`; build and keep one binary of commit ff6699d as the reference for G1 and G2.
+Cluster setup before step 1: `make.inc` from `make.inc.template` (it is git-ignored) with `HAVE_NUC_EOS=1`, `HAVE_LAPACK=1`, `HAVE_OMP=1`, `HAVE_HDF5_OUTPUT=1`; build and keep one binary of commit 37ca06a as the reference for G1 and G2.
 
 Files in `tests/kompaneets/`: `Makefile` (targets `unit hook debug python gr1d`, compiler from the command line), `README.md`, `.gitignore`, `test_utils.F90`, `test_couplings.F90`, `test_flux.F90`, `test_implicit.F90`, `test_lab_mapping.F90`, `test_hook.F90`, `stub_nuc_eos.F90`, `ref_kompaneets.py` (exact integral and scheme port, numpy only; writes `reference/heating.dat`), `check_table.py` and `check_onestep.py` (h5py), `run_gr1d_short.sh`, `compare_runs.py`, `params/`. Each Fortran test is its own program ending in `stop 1` on failure, so `make -j unit` runs them at the same time, in seconds.
 
@@ -231,5 +231,17 @@ A run has failed if it stops early, prints NaN, "no tolerance after 100 iteratio
 - Matter T is held fixed during the solve, as for absorption.
 - `M1_heat_fac` /= 1 also scales this heating in the gain region.
 - One 5e-7 s step from a spectrum far from equilibrium has a heating error of -0.5% at 1e11, -3% at 1e12 and -13% at 1e13 g/cc (backward Euler). R4 checks that this does not matter in practice.
-- Fixed in ff6699d: `local_dJdF` in `M1_implicitstep.F90:478` accumulated `local_dJdE`. Jacobian only; 13% fewer iterations just after bounce, same solution to 1e-5.
-- **Open, for the user to decide:** in `M1_implicitstep.F90:491-535` the optically thick part of `local_L` (`local_littlehupup*local_J*onethird*(1.5-1.5*chi)`) does not depend on `ii,jj` but sits inside that loop, so it is added four times. At rest with chi = 1/3, `local_Ltilde(2,2)` is then J instead of 0. Unlike the `dJdF` slip this enters the source term, for implicit electron scattering (phase 2 in the sample parameters) and the pair kernels. Counting it once changed the energy-summed flux at 1e9-1e13 g/cc by up to 0.4% and single nue groups by up to 8% after 300 steps (0.06 ms) from a dump 1.6 ms after bounce.
+
+## Fixes made to the existing scattering terms (2026-12-27)
+
+Both routines now agree with a direct angular integral of the scattering term, boosted to the lab frame, to 1e-15. `master` and `m1-opt` still have all five problems.
+
+| Commit | Problem | Effect |
+|---|---|---|
+| ff6699d | `local_dJdF` accumulated `local_dJdE` (implicit) | Jacobian only: 13% fewer iterations just after bounce, same solution to 1e-5 |
+| 7422b40 | `W2 = 0` for `v_order=0` (explicit) | scattering source was zero; not used with `v_order=-1` |
+| 361dfe4 | `X2` instead of `invX2` in the momentum source (explicit) | about 1% of it at v = 0.1, X = 1.3; zero at rest |
+| ed57739 | momentum given to matter by scattering and pair terms too small by `alp` (both) | about 8% at 1e13, 15% at 3e14 g/cc after bounce |
+| 37ca06a | thick part of `local_L` added four times, on top of a closure already in `local_M` (both) | momentum source off by 20-60% (explicit), 3-8% (implicit) for the spectra tested |
+
+The last four together changed, after 300 steps from dumps at 1.7 / 42 ms after bounce (implicit / explicit scattering): temperature by up to 0.14% / 0.008%, group-summed neutrino energy density by 0.8% / 0.1%. The effect on a full run is not known: run the flag-off model once with `m1-opt` and once with 37ca06a before porting the fixes to `master`. The pair terms were corrected in the same way but not run (no such kernels in the tables here).
