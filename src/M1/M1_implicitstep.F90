@@ -1009,7 +1009,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
                     dNLenergyfluxtermsdx(j,1) = 0.0d0
                     dNLenergyfluxtermsdx(j,2) = -FL(j-1)/NLsolve_x(j)+dFLdx(j)-dFRdx(j)
                     dNLenergyfluxtermsdx(j+number_groups,1) = 0.0d0
-                    dNLenergyfluxtermsdx(j+number_groups,2) = -FL(j+number_groups-1)/NLsolve_x(j+number_groups)+ &
+                    dNLenergyfluxtermsdx(j+number_groups,2) = -FL(j+number_groups-1)/NLsolve_x(j)+ &
                          dFLdx(j+number_groups)-dFRdx(j+number_groups)
                  endif
               enddo
