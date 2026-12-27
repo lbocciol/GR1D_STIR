@@ -957,9 +957,9 @@ subroutine M1_implicitstep(dts,implicit_factor)
               j=number_groups
               calculate_enext = nulibtable_etop(j) + &
                    0.5d0*(nulibtable_etop(j)-nulibtable_etop(j-1))**2/(nulibtable_etop(j-1)-nulibtable_etop(j-2))
-              FL(j) = velocity_center(j,1)*NLsolve_x(j)*xi(j)/(1.0d0+nulibtable_energies(j)/calculate_enext)
+              FL(j) = velocity_center(j,1)*NLsolve_x(j)*xi(j)/(1.0d0-nulibtable_energies(j)/calculate_enext)
               FL(j+number_groups) = velocity_center(j,2)*NLsolve_x(j)*xi(j)/ &
-                   (1.0d0+nulibtable_energies(j)/calculate_enext)
+                   (1.0d0-nulibtable_energies(j)/calculate_enext)
               dFLdx(j) = FL(j)/NLsolve_x(j)
               dFLdx(j+number_groups) = FL(j+number_groups)/NLsolve_x(j)
 

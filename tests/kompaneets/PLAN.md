@@ -1,6 +1,6 @@
 # Kompaneets approximation for inelastic neutrino-nucleon scattering in GR1D
 
-**Status: step 0 of Part 5 done (branch `Kompa` created from `m1-opt` at 03497af, this file added). No Kompaneets code written yet. Baseline for all "unmodified code" comparisons: the last commit on `Kompa` before step 1, "M1 implicit step: missing nux pair derivatives in the Jacobian" (`m1-opt` plus seven fixes to the scattering and pair terms, see the last section), not `m1-opt` itself. Next: cluster setup, then step 1.** Update this line as steps are finished.
+**Status: step 0 of Part 5 done (branch `Kompa` created from `m1-opt` at 03497af, this file added). No Kompaneets code written yet. Baseline for all "unmodified code" comparisons: the last commit on `Kompa` before step 1, "M1 implicit energy coupling: wrong sign in the flux out of the top group" (03497af plus nine fixes, see the last section; `m1-opt` has the same fixes and the same `src/`). Next: cluster setup, then step 1.** Update this line as steps are finished.
 
 ## Context
 
@@ -232,9 +232,9 @@ A run has failed if it stops early, prints NaN, "no tolerance after 100 iteratio
 - `M1_heat_fac` /= 1 also scales this heating in the gain region.
 - One 5e-7 s step from a spectrum far from equilibrium has a heating error of -0.5% at 1e11, -3% at 1e12 and -13% at 1e13 g/cc (backward Euler). R4 checks that this does not matter in practice.
 
-## Fixes made to the existing scattering terms (2026-12-27)
+## Fixes made to the existing M1 terms (2026-12-27)
 
-Both routines now agree with a direct angular integral of the scattering term, boosted to the lab frame, to 1e-15. `master` and `m1-opt` still have all seven problems.
+Both routines now agree with a direct angular integral of the scattering term, boosted to the lab frame, to 1e-15. `m1-opt` has all the fixes below too, under other commit numbers; `master` has none.
 
 | Commit | Problem | Effect |
 |---|---|---|
@@ -244,6 +244,8 @@ Both routines now agree with a direct angular integral of the scattering term, b
 | ed57739 | momentum given to matter by scattering and pair terms too small by `alp` (both) | about 8% at 1e13, 15% at 3e14 g/cc after bounce |
 | 37ca06a | thick part of `local_L` added four times, on top of a closure already in `local_M` (both) | momentum source off by 20-60% (explicit), 3-8% (implicit) for the spectra tested |
 | 83d6bd0 | `local_dMdE`, `local_dMdF` lacked the factor 1/4 of nux (implicit) | Jacobian only: nux needed 6.0 iterations per solve just after bounce instead of 2.0, same solution to 1e-8 |
-| next commit | derivatives with respect to `local_Jbar`, `local_Hbar` missing for nux, which annihilates with itself (implicit, pair kernels only) | Jacobian only: slow or no convergence for strong pair coupling in a 6-group test; not run in GR1D |
+| 407741e | derivatives with respect to `local_Jbar`, `local_Hbar` missing for nux, which annihilates with itself (implicit, pair kernels only) | Jacobian only: slow or no convergence for strong pair coupling in a 6-group test; not run in GR1D |
+| 5a90124 | flux row of group 2 divided by F instead of E when the lowest groups are in trouble (implicit energy coupling only) | Jacobian only |
+| next commit | `1+` instead of `1-` in the flux out of the top group (implicit energy coupling only) | that term 5 times too small with 12 groups, 9 times with 18 |
 
-7422b40 to 37ca06a together changed, after 300 steps from dumps at 1.7 / 42 ms after bounce (implicit / explicit scattering): temperature by up to 0.14% / 0.008%, group-summed neutrino energy density by 0.8% / 0.1%. The effect on a full run is not known: run the flag-off model once with `m1-opt` and once with the baseline before porting the fixes to `master`. The pair terms were corrected as well but not run in GR1D (no such kernels in the tables here).
+7422b40 to 37ca06a together changed, after 300 steps from dumps at 1.7 / 42 ms after bounce (implicit / explicit scattering): temperature by up to 0.14% / 0.008%, group-summed neutrino energy density by 0.8% / 0.1%. The effect on a full run is not known: run the flag-off model once with 03497af (`m1-opt` before the fixes) and once with the baseline before porting the fixes to `master`. The pair terms were corrected as well but not run in GR1D (no such kernels in the tables here).
