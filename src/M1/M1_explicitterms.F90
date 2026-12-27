@@ -862,7 +862,7 @@ subroutine M1_explicitterms(dts,implicit_factor)
 
               endif
            else if (v_order.eq.0) then
-              W2 = 0.0d0
+              W2 = 1.0d0
               oneW = 1.0d0
               v2 = 0.0d0
               onev = 0.0d0
