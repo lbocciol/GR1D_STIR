@@ -74,6 +74,7 @@
    real*8,save :: ggrav = 6.672d-8
    real*8,save :: temp_mev_to_kelvin = 1.1604447522806d10
    real*8,save :: clight = 2.99792458d10
+   real*8,save :: hbarc_mevcm = 1.97326966d-11
    real*8,save :: kb_erg = 1.380658d-16
    real*8,save :: kb_mev = 8.61738568d-11   
 

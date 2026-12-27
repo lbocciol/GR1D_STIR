@@ -298,13 +298,16 @@ end subroutine Calculate_energies_eos
 subroutine Calculate_additional_derivs
 
   use eosmodule
+  implicit none
 
   integer :: ipress = 1, ientropy = 3, imunu = 4, ics2 = 5
   integer :: i,j,k,iE
 
   real*8 :: x1, x2, f1, f2
+  real*8 :: fnu, fanu
   integer, parameter :: number_groups_eos = 32
   real*8, parameter :: Emax = 250.0d0
+  real*8, parameter :: ln10 = log(10.0d0)   ! the tables are in log10
   real*8 :: nu_energies_eos(number_groups_eos), nu_ewidths_eos(number_groups_eos)
 
   allocate(ynu(nrho,ntemp,nye))
@@ -367,7 +370,7 @@ subroutine Calculate_additional_derivs
            f1 = alltables(i,j,k-1,ipress)
            x2 = ye(k+1)
            f2 = alltables(i,j,k+1,ipress)
-           dpdye(i,j,k) = (f2-f1)/(x2-x1) * &
+           dpdye(i,j,k) = (f2-f1)/(x2-x1) * ln10 * &
                  10.0d0**alltables(i,j,k,ipress)
         enddo
 
@@ -376,15 +379,15 @@ subroutine Calculate_additional_derivs
         f1 = alltables(i,j,1,ipress)
         x2 = ye(2)
         f2 = alltables(i,j,2,ipress)
-        dpdye(i,1,k) = (f2-f1)/(x2-x1) * &
-            10.0d0**alltables(1,j,k,ipress)
+        dpdye(i,j,1) = (f2-f1)/(x2-x1) * ln10 * &
+            10.0d0**alltables(i,j,1,ipress)
 
         x1 = ye(nye-1)
         f1 = alltables(i,j,nye-1,ipress)
         x2 = ye(nye)
         f2 = alltables(i,j,nye,ipress)
-        dpdye(i,j,nye) = (f2-f1)/(x2-x1) * &
-             10.0d0**alltables(i,1,k,ipress)
+        dpdye(i,j,nye) = (f2-f1)/(x2-x1) * ln10 * &
+             10.0d0**alltables(i,j,nye,ipress)
 
         ! dyLdye
         do k=2,nye-1
@@ -400,7 +403,7 @@ subroutine Calculate_additional_derivs
         f1 = ye(1) + ynu(i,j,1)
         x2 = ye(2)
         f2 = ye(2) + ynu(i,j,2)
-        dyLdye(i,1,k) = (f2-f1)/(x2-x1)
+        dyLdye(i,j,1) = (f2-f1)/(x2-x1)
 
         x1 = ye(nye-1)
         f1 = ye(nye-1) + ynu(i,j,nye-1)
@@ -414,7 +417,7 @@ subroutine Calculate_additional_derivs
            f1 = log10(alltables(i,j,k-1,ientropy))
            x2 = ye(k+1)
            f2 = log10(alltables(i,j,k+1,ientropy))
-           dsdye(i,j,k) = (f2-f1)/(x2-x1) * alltables(i,j,k,ientropy)
+           dsdye(i,j,k) = (f2-f1)/(x2-x1) * ln10 * alltables(i,j,k,ientropy)
         enddo
 
         ! boundaries: one-sided derivative
@@ -422,13 +425,13 @@ subroutine Calculate_additional_derivs
         f1 = log10(alltables(i,j,1,ientropy))
         x2 = ye(2)
         f2 = log10(alltables(i,j,2,ientropy))
-        dsdye(i,1,k) = (f2-f1)/(x2-x1) * alltables(i,j,1,ientropy)
+        dsdye(i,j,1) = (f2-f1)/(x2-x1) * ln10 * alltables(i,j,1,ientropy)
 
         x1 = ye(nye-1)
         f1 = log10(alltables(i,j,nye-1,ientropy))
         x2 = ye(nye)
         f2 = log10(alltables(i,j,nye,ientropy))
-        dsdye(i,j,nye) = (f2-f1)/(x2-x1) * alltables(i,j,nye,ientropy)
+        dsdye(i,j,nye) = (f2-f1)/(x2-x1) * ln10 * alltables(i,j,nye,ientropy)
 
      enddo
   enddo
@@ -442,7 +445,7 @@ subroutine Calculate_additional_derivs
            f1 = ye(k) + ynu(i,j-1,k)
            x2 = logtemp(j+1)
            f2 = ye(k) + ynu(i,j+1,k)
-           dyLdT(i,j,k) = (f2-f1)/(x2-x1) / 10.0d0**logtemp(j)
+           dyLdT(i,j,k) = (f2-f1)/(x2-x1) / ln10 / 10.0d0**logtemp(j)
         enddo
 
         ! boundaries: one-sided derivative
@@ -450,13 +453,13 @@ subroutine Calculate_additional_derivs
         f1 = ye(k) + ynu(i,1,k)
         x2 = logtemp(2)
         f2 = ye(k) + ynu(i,2,k)
-        dyLdT(i,1,k) = (f2-f1)/(x2-x1) / 10.0d0**logtemp(1)
+        dyLdT(i,1,k) = (f2-f1)/(x2-x1) / ln10 / 10.0d0**logtemp(1)
 
         x1 = logtemp(ntemp-1)
         f1 = ye(k) + ynu(i,ntemp-1,k)
         x2 = logtemp(ntemp)
         f2 = ye(k) + ynu(i,ntemp,k)
-        dyLdT(i,ntemp,k) = (f2-f1)/(x2-x1) / 10.0d0**logtemp(ntemp)
+        dyLdT(i,ntemp,k) = (f2-f1)/(x2-x1) / ln10 / 10.0d0**logtemp(ntemp)
 
         ! dpdT
         do j=2,ntemp-1
@@ -520,7 +523,7 @@ subroutine Calculate_additional_derivs
            f1 = ye(k) + ynu(i-1,j,k)
            x2 = logrho(i+1)
            f2 = ye(k) + ynu(i+1,j,k)
-           dyLdrho(i,j,k) = (f2-f1)/(x2-x1) / 10.0d0**logrho(i)
+           dyLdrho(i,j,k) = (f2-f1)/(x2-x1) / ln10 / 10.0d0**logrho(i)
         enddo
 
         ! boundaries: one-sided derivative
@@ -528,13 +531,13 @@ subroutine Calculate_additional_derivs
         f1 = ye(k) + ynu(1,j,k)
         x2 = logrho(2)
         f2 = ye(k) + ynu(2,j,k)
-        dyLdrho(1,j,k) = (f2-f1)/(x2-x1) / 10.0d0**logrho(1)
+        dyLdrho(1,j,k) = (f2-f1)/(x2-x1) / ln10 / 10.0d0**logrho(1)
 
         x1 = logrho(nrho-1)
         f1 = ye(k) + ynu(nrho-1,j,k)
         x2 = logrho(nrho)
         f2 = ye(k) + ynu(nrho,j,k)
-        dyLdrho(nrho,j,k) = (f2-f1)/(x2-x1) / 10.0d0**logrho(nrho)
+        dyLdrho(nrho,j,k) = (f2-f1)/(x2-x1) / ln10 / 10.0d0**logrho(nrho)
 
 
        ! dsdrho
@@ -570,7 +573,7 @@ subroutine Calculate_additional_derivs
            x2 = logrho(i+1)
            f2 = alltables(i+1,j,k,ipress)
            dpdrho(i,j,k) = (f2-f1)/(x2-x1) / 10.0d0**logrho(i) &
-                * alltables(i,j,k,ipress)
+                * 10.0d0**alltables(i,j,k,ipress)
         enddo
 
         ! boundaries: one-sided derivative
@@ -579,7 +582,7 @@ subroutine Calculate_additional_derivs
         x2 = logrho(2)
         f2 = alltables(2,j,k,ipress)
         dpdrho(1,j,k) = (f2-f1)/(x2-x1) / 10.0d0**logrho(1) &
-               * alltables(1,j,k,ipress)
+               * 10.0d0**alltables(1,j,k,ipress)
 
         x1 = logrho(nrho-1)
         f1 = alltables(nrho-1,j,k,ipress)
@@ -592,16 +595,15 @@ subroutine Calculate_additional_derivs
    enddo
 
    ! -----------------------------------------
-   dpdyL_s_rho = dpdye / dyLdye + dsdye / dyLdye * dpdye / dyLdye * &
-        ( ( dyLdT - dyLdye / dpdye * dpdT) / &
-        (dsdT - dsdye / dyLdye * dyLdT) )
+   ! without dividing by dpdye: it is 0 where photons and pairs dominate
+   dpdyL_s_rho = ( dpdye * dsdT - dpdT * dsdye ) / &
+        ( dyLdye * dsdT - dyLdT * dsdye )
 
    dpdye_s_rho = dpdye - dsdye * dpdT / dsdt
 
    ! -----------------------------------------
-   dpds_rho_yL = - dpdye / dyLdye * &
-       ( dyLdT - dyLdye / dpdye * dpdT ) &
-     / ( dsdT - dsdye / dyLdye * dyLdT )
+   dpds_rho_yL = ( dpdT * dyLdye - dpdye * dyLdT ) / &
+        ( dyLdye * dsdT - dyLdT * dsdye )
 
    dpds_rho_ye = dpdt / dsdt
 
@@ -650,7 +652,7 @@ subroutine Calculate_additional_derivs
         f1 = log(10.0**alltables(i,j,1,ipress))
         x2 = log(ye(2))
         f2 = log(10.0**alltables(i,j,2,ipress))
-        dlnpdlnye(i,1,k) = (f2-f1)/(x2-x1)
+        dlnpdlnye(i,j,1) = (f2-f1)/(x2-x1)
 
         x1 = log(ye(nye-1))
         f1 = log(10.0**alltables(i,j,nye-1,ipress))
@@ -672,7 +674,7 @@ subroutine Calculate_additional_derivs
         f1 = log(alltables(i,j,1,ientropy))
         x2 = log(ye(2))
         f2 = log(alltables(i,j,2,ientropy))
-        dlnsdlnye(i,1,k) = (f2-f1)/(x2-x1)
+        dlnsdlnye(i,j,1) = (f2-f1)/(x2-x1)
 
         x1 = log(ye(nye-1))
         f1 = log(alltables(i,j,nye-1,ientropy))
