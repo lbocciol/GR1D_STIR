@@ -1025,9 +1025,9 @@ subroutine M1_explicitterms(dts,implicit_factor)
               ! flux equation
               xe_a5  = ((nucubed-local_J(j))*(local_u(2)*invX2) - local_H(j,2))
               xe_c51 = ((nucubed-local_J(j))*local_littleh(2,1)*onethird - &
-                   local_u(2)*X2*local_Hdown(j,1) - local_Ltilde(j,2,1))
+                   local_u(2)*invX2*local_Hdown(j,1) - local_Ltilde(j,2,1))
               xe_c52 = ((nucubed-local_J(j))*local_littleh(2,2)*onethird - &
-                   local_u(2)*X2*local_Hdown(j,2) - local_Ltilde(j,2,2))
+                   local_u(2)*invX2*local_Hdown(j,2) - local_Ltilde(j,2,2))
               xe_b7  = (JoverE(j)*local_u(2)*(invX2)+HoverE(j,2))
               xe_d71 = (HoverE(j,1)*local_u(2)*invX2 + LoverE(j,2,1))
               xe_d72 = (HoverE(j,2)*local_u(2)*invX2 + LoverE(j,2,2))
