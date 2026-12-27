@@ -46,6 +46,7 @@ SOURCES=GR1D_module.F90 \
 	M1/M1_conservativeupdate.F90 \
 	M1/M1_control.F90 \
 	M1/M1_updateeas.F90 \
+	M1/M1_Kompaneets.F90 \
 	M1/M1_testcases.F90
 
 MODULES=GR1D_module.mod

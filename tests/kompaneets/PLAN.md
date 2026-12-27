@@ -1,6 +1,8 @@
 # Kompaneets approximation for inelastic neutrino-nucleon scattering in GR1D
 
-**Status: step 0 of Part 5 done (branch `Kompa` created from `m1-opt` at 03497af, this file added). No Kompaneets code written yet. Baseline for all "unmodified code" comparisons: commit 4c1018d (03497af plus nine fixes, see the last section; `m1-opt` has the same fixes and the same `src/`). Next: cluster setup, then step 1.** Update this line as steps are finished.
+**Status (2026-12-27): steps 0-5 of Part 5 done, all A, P, C and G tests pass (gfortran, ifort, debug builds; dumps in collapse, at bounce, 4 and 44 ms after it), full runs S0-S4 done with 12 and 18 groups. The code follows this plan except for the safeguard of Part 3 step 4, see "Changes made during implementation". Results in "Results and checks".** Update this line as steps are finished. Baseline for all "unmodified code" comparisons: commit 4c1018d, the last one before the Kompaneets code (03497af plus nine fixes, see the last section; `m1-opt` has the same fixes and the same `src/`).
+
+Cluster setup used: `make.inc` with ifort and HDF5 1.14.0-impi; tables `../Tables/EOS/SFHo_low.h5` and `../Tables/NuLib/NuLib_SFHo_noweakrates_new_ng12.h5`, profile `~/profiles/Farmer2016/mesa20.short`; reference binary `RunDir/GR1D_ref_4c1018d`; Slurm partition ComputeNew, 16 threads.
 
 ## Context
 
@@ -223,7 +225,7 @@ Differences from `sample_parameter_files/latest_recommended_params` (run from th
 | `tend` | t_bounce + 0.02, 0.1, 0.2 |
 | `do_kompaneets`, `kompaneets_suppression` | per run |
 
-Runs: R1 off; R2 on; R3 on with suppression; R4 on and off for 20 ms from a 50 ms dump with the phase 3 CFL halved (separates time-step error from physics); R5 on with 18 groups: `NuLib_SFHo_18.h5` (568 MB; was in `RunBANG_from1D/` in the home directory of the local machine, copy it to `../`).
+Runs: R1 off; R2 on; R3 on with suppression; R4 on and off for 20 ms from a 50 ms dump with the phase 3 CFL halved (separates time-step error from physics); R5 on with 18 groups: `../Tables/NuLib/NuLib_SFHo_rho82_temp85_ye51_ng18_ns3_Itemp85_Ieta81_version1.0_20210217.h5` on the cluster, on and off.
 
 Stages: S0 200 steps from the start with the flag on, also measures the cost; S1 flag off through bounce with dumps every 5 ms; S2 R1-R3 all from the same last pre-bounce dump to +20 ms; S3 to +100 ms; S4 to +200 ms. Rough cost estimate, to be replaced by S0: 4.6e5 steps, a few hours per run.
 
@@ -246,6 +248,41 @@ A run has failed if it stops early, prints NaN, "no tolerance after 100 iteratio
 - Matter T is held fixed during the solve, as for absorption.
 - `M1_heat_fac` /= 1 also scales this heating in the gain region.
 - One 5e-7 s step from a spectrum far from equilibrium has a heating error of -0.5% at 1e11, -3% at 1e12 and -13% at 1e13 g/cc (backward Euler). R4 checks that this does not matter in practice.
+
+## Changes made during implementation (2026-12-27)
+
+- **Safeguard of Part 3 step 4: local instead of one factor theta for all groups.** theta was implemented first. In real runs a nearly empty top group then scaled down the exchange of the whole zone (up to 5 zones and species per step around bounce, up to 26% in C10), and the 12-group run stopped at bounce in `M1_implicitstep` ("no tolerance after 100 iterations"), because groups were left almost empty in the lab frame or as an extreme beam. Now: a group with dJ < 0 and (E+dE <= 0 or |Fh+dFh| > E+dE) gets dE = E dJ/J, dF = F dJ/J, which keeps E > 0 and |Fh| <= E. The number this gets wrong, a part v H/J of dJ, goes to the next group below that takes it (then above), so sum((dE - v dFh)/eps) = 0 stays exact.
+- **Groups are not emptied below 1e-18 of the largest one** (`kom_empty`, less than rounding for number and energy). Without it the first 18-group run stopped 0.6 ms after bounce: the energy flux of `M1_explicitterms` took more out of the top group (1e-51 next to 1e-41 below it) than it held, and the repair in `M1_implicitstep` does not cure that.
+- C10 added: the same gas and neutrinos in the fluid frame at v = 0 and +-0.3, with different `alp` and `X`, exchange the same energy in the same proper time, to 7e-16.
+- G6 measured with an instrumented copy: largest nue f - 1 with the flag off / on 2.90e-3 / 2.47e-3 (12 groups), 1.429e-2 / 1.435e-2 (18 groups).
+- P5 needs up to 20000 steps at a stiffness of 1e5 (the lowest edges couple weakly) and T >= 3 MeV. P10: order 0.94 on average over 1-256 sub-steps, 1.00 at the smallest; 0.80 between 1 and 2. P15: 0.998 (nue), 0.981 (nux), 0.963 (anue, weak magnetism).
+- G3 matter energy: only testable where the exchange exceeds the noise of the EOS root find (about 1e-9 of rho eps), so not in early collapse.
+- Fixed: `Calculate_additional_derivs` (`nuc_eos/readtable.F90`), EOS derivatives for the convection criterion. No `implicit none`, undefined `hbarc_mevcm` (all of `ynu` was Inf) and single-precision `fnu`, `fanu`; derivatives at the lowest Ye stored at `(i,1,k)` instead of `(i,j,1)`; pressure of the wrong point at the Ye ends of `dpdye`; log10 P instead of P in `dpdrho`; missing ln(10) in `dpdye`, `dsdye`, `dyLdT`, `dyLdrho`; NaN in the constant-Y_L tables where `dpdye` = 0. All tables checked at every point against derivatives computed independently from the EOS file, the combined ones against P along constant s and Y_L. No effect on the evolution: nothing here calls the routines that use them, runs stay bit-identical to the baseline.
+- Never copy a new binary over one that is running (a run died of SIGTRAP).
+
+## Results and checks (2026-12-27)
+
+20 Msun (`mesa20.short`), SFHo. On minus off at 100-150 ms after bounce, 12 / 18 groups: <E> nux -8.1 / -8.3%, L nux -1.8 / -1.9%, number of nux +6.9 / +7.0%, L anue +2.3 / +2.3%, <E> nue -0.9 / -1.0%, <E> anue -0.9 / -1.1%, gain heating +10 / +11%, shock radius +3.5 / +3.7%. Suppression (R3) changes these by less than 0.3 points. Runs that differ only in the time step agree to 0.15%. The central temperature changes by up to 5% with 12 groups and by at most 1.9%, with the other sign, with 18: noise of the inner core.
+
+**Is the size right?** `montecarlo/`: Monte Carlo transport with exact two-body kinematics for nucleons and electrons, continuous energies and no closure, on the frozen profile 59 ms after bounce, against GR1D with frozen matter (`HYDRO=0 VORDER=0`). Change of nux at 500 km by the energy exchange with nucleons:
+
+| | <E> | L | number |
+|---|---|---|---|
+| no electron scattering: Monte Carlo | -20.9 +- 0.1% | -3.7 +- 0.1% | +21.8 +- 0.2% |
+| GR1D 12 / 18 groups | -21.0 / -21.4% | -4.1 / -4.6% | +21.3 / +21.4% |
+| with electron scattering: Monte Carlo | -9.1 +- 0.2% | -4.0 +- 0.5% | +5.7 +- 0.6% |
+| GR1D 12 / 18 groups | -9.2 / -9.4% | -4.7 / -5.0% | +5.0 / +4.9% |
+
+The Monte Carlo reproduces the exact heating integral of the paper's Table I, NuLib's electron-scattering kernel to 0.1%, and Fermi-Dirac spectra in a closed box. It shares with GR1D the background, the absorption opacities and Eq. (4) of the paper. Keil, Raffelt & Janka (2003) find -8 to -15% in <E> with their own Monte Carlo.
+
+**Origin of f > 1.** Budget of f per step in an instrumented copy, flag off, 18 groups, from f = 1 to the largest value 1.014 (r = 11 km, 0.22 ms after bounce): spatial flux +1.21, velocity part of the energy flux -1.09, matter -0.11, gravity part of the energy flux -5e-4, new v and closure +4e-4. So it is compression in the forming shock, where two large terms that should cancel are discretised differently; neither GR nor the frame conversion nor the Kompaneets term. This confirms the cause suspected in "Known limits".
+
+**Closure.** Recomputing the Eddington factor between `M1_implicitstep` and `M1_Kompaneets` changes the result by at most 4e-4 of the on-off effect through bounce and 1e-4 at 59 ms. Not done.
+
+**Tables.** The new 12-group table has bremsstrahlung for nue and anue and the virial correction, the 18-group table of 2021 and `NuLib_SFHo_noweakrates_12.h5` do not: above 1e14 g/cc their low-energy nue absorption is up to 1e4 times weaker.
+Two 12-group runs with that old table, flag off and on, are going (`RunDir/R6_old12_k0`, `_k1`), for a comparison of 12 and 18 groups with the same physics.
+
+**Effect of f > 1.** Moving everything above f = 1 to the next higher group after every step (number conserved) changes luminosities, mean energies and shock radius up to 10 ms after bounce by at most 0.002%, with 12 and 18 groups. GR1D's transport was left as it is.
 
 ## Fixes made to the existing M1 terms (2026-12-27)
 

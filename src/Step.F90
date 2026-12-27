@@ -455,6 +455,9 @@ subroutine Step(dts)
     !2. do implicit step for RHS source terms and calculate matter source terms
     call M1_implicitstep(dts,implicit_factor)
 
+    !inelastic neutrino-nucleon scattering, operator split
+    if (do_kompaneets) call M1_Kompaneets(dts)
+
     !3. update matter conservatively
     if (do_hydro.or.(M1_testcase_number.eq.1.and.time.gt.0.0012d0)) then
        call M1_conservativeupdate(dts)

@@ -192,6 +192,13 @@ subroutine input_parser
      else
         stop "unknown value for energycoupling_evolution_exp"
      endif
+     ! optional, default off (older parameter files do not have them)
+     if (parameter_exists('do_kompaneets')) &
+          call get_logical_parameter('do_kompaneets',do_kompaneets)
+     if (parameter_exists('kompaneets_suppression')) &
+          call get_integer_parameter('kompaneets_suppression',kompaneets_suppression)
+     if (kompaneets_suppression.ne.0.and.kompaneets_suppression.ne.1) &
+          stop "kompaneets_suppression must be 0 or 1"
 
      call get_string_parameter('M1closure',M1closure)     
      call get_string_parameter('opacity_table',opacity_table)

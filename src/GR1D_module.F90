@@ -203,6 +203,9 @@ module GR1D_module
   logical :: include_Ielectron_imp
   logical :: include_energycoupling_exp
   logical :: include_energycoupling_imp
+  ! inelastic neutrino-nucleon scattering, Kompaneets approximation (M1_Kompaneets.F90)
+  logical :: do_kompaneets = .false.
+  integer :: kompaneets_suppression = 0   ! 1: rate suppressed at high density like the NuLib opacities
 
   character*80 :: M1closure
   integer :: M1_testcase_number
