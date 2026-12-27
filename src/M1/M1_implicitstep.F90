@@ -464,10 +464,10 @@ subroutine M1_implicitstep(dts,implicit_factor)
                  local_Mbar(2,1) = local_Mbar(1,2)
                  local_Mbar(2,2) = eddybar(j)*Ebar(j)*invX2**2*ispecies_factor
 
-                 local_dMdE(1,1) = invalp2
-                 local_dMdF(1,2) = invX2*invalp
+                 local_dMdE(1,1) = invalp2*ispecies_factor
+                 local_dMdF(1,2) = invX2*invalp*ispecies_factor
                  local_dMdF(2,1) = local_dMdF(1,2)
-                 local_dMdE(2,2) = eddy(j)*invX2**2
+                 local_dMdE(2,2) = eddy(j)*invX2**2*ispecies_factor
                  
 
                  do ii=1,2
