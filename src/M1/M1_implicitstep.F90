@@ -475,7 +475,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
                        local_J(j) = local_J(j) + local_M(ii,jj)*local_u(ii)*local_u(jj)
                        local_Jbar(j) = local_Jbar(j) + local_Mbar(ii,jj)*local_u(ii)*local_u(jj)
                        local_dJdE(j) = local_dJdE(j) + local_dMdE(ii,jj)*local_u(ii)*local_u(jj)
-                       local_dJdF(j) = local_dJdE(j) + local_dMdF(ii,jj)*local_u(ii)*local_u(jj)
+                       local_dJdF(j) = local_dJdF(j) + local_dMdF(ii,jj)*local_u(ii)*local_u(jj)
 
                        !H^{a}
                        local_H(j,1) = local_H(j,1) - local_M(ii,jj)*local_u(ii)*local_littleh(1,jj)
