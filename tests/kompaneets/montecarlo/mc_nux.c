@@ -1,10 +1,11 @@
-/* Monte Carlo transport of heavy-lepton neutrinos through a frozen spherical background: an independent
+/* Monte Carlo transport of heavy-lepton neutrinos (or anue) through a frozen spherical background: an independent
  * check of the Kompaneets term in GR1D. No energy groups, no closure, no small-energy-transfer expansion.
  *
  * mc_nux zones.txt mode N niter [test] [nes]     mode 0 elastic (opacity of GR1D), 1 exact inelastic kernel on nucleons,
  *                                       2 rates and angles of 1, but no energy exchange
  * zones.txt from prepare.py. Emission and absorption: the effective absorption opacity of GR1D, emissivity
- * = kappa_a x Fermi-Dirac (mu = 0). Scattering on nucleons: Eqs. (1), (4) of Wang & Burrows 2020, sampled by
+ * = kappa_a x Fermi-Dirac. The species is in the header of zones.txt: 3 = nux, four species together, mu = 0;
+ * 2 = anue, with the chemical potential / T of each zone. Scattering on nucleons: Eqs. (1), (4) of Wang & Burrows 2020, sampled by
  * rejection; the angle and energy of every scattering are followed. Final-state blocking with the angle-
  * averaged f of the previous iteration, in the form that leaves elastic scattering linear.
  * nes = 1: scattering on electrons, sampled from their Fermi-Dirac distribution, massless, exact two-body
@@ -30,7 +31,9 @@ static double r0[MAXZ+1], T[MAXZ], nn[2][MAXZ], al[MAXZ], X[MAXZ], eg[MAXG], lka
 /* electrons: chemical potential / T, opacity / neutrino energy without blocking, distribution of e^3 f */
 #define NQ 2048
 #define ME 1.6                            /* bound of the blocking factors */
-#define GE2 0.06285                       /* (gL^2+gR^2)/2, gL = -1/2+sin^2, gR = sin^2 */
+/* electron scattering, d sigma/dy ~ gy0 + gy2 (1-y)^2. nux: average over nu and anti-nu, both (gL^2+gR^2)/2 with
+ * gL = -1/2+sin^2, gR = sin^2. anue: gR^2 and gL^2 with gL = 1/2+sin^2 */
+static double gy0 = 0.06285, gy2 = 0.06285, gsp = 4, etan[MAXZ];
 static int nes = 0; static double eta[MAXZ], ke1[MAXZ], xq[MAXZ][NQ+1], xtop[MAXZ];
 static double fblk[MAXZ][NEB]; static const double E0 = 0.3, E1 = 400.;
 typedef struct { uint64_t s[4]; } rng;
@@ -67,16 +70,16 @@ static void electrons(int z) {              /* cumulative distribution of e^3 f 
   double s = 0; xtop[z] = fmax(eta[z],0)+35; xq[z][0] = 0;
   for (int q=0;q<NQ;q++) { for (int i=0;i<8;i++) { double x = (q+(i+0.5)/8)*xtop[z]/NQ; s += x*x*x*fd(x-eta[z])*xtop[z]/(8*NQ); } xq[z][q+1] = s; }
   for (int q=1;q<=NQ;q++) xq[z][q] /= s;
-  /* sigma = G^2 s/pi (gL^2+gR^2/3), s = 2 E e (1-c), flux factor 1-c, <(1-c)^2> = 4/3 */
+  /* sigma = G^2 s/pi (gy0+gy2/3), s = 2 E e (1-c), flux factor 1-c, <(1-c)^2> = 4/3 */
   double T3 = T[z]*T[z]*T[z]*T[z], ne = s*T3/(PI*PI*pow(1.97326966e-11,3));                /* n_e <e> */
-  ke1[z] = 1.5*SIG0*GE2*(1+1./3)*2*(4./3)*ne; }
+  ke1[z] = 1.5*SIG0*gy0*(1+gy2/gy0*(1./3))*2*(4./3)*ne; }
 /* neutrino e scatters on an electron of zone z: new energy and cosine; returns the electron blocking factor */
 static double propose_e(rng *g, int z, double e, double *ep, double *mu) {
   double u = U(g); int lo = 0, up = NQ; while (up-lo > 1) { int m = (lo+up)/2; if (xq[z][m] <= u) lo = m; else up = m; }
   double el = T[z]*xtop[z]/NQ*(lo+(u-xq[z][lo])/(xq[z][up]-xq[z][lo]));
   double c = 1-2*cbrt(U(g)), ph = 2*PI*U(g), sn = sqrt(fmax(0,1-c*c));                       /* (1-c)^2 */
   if (c < -1) c = -1;
-  double y; if (U(g) < 0.75) y = U(g); else y = 1-cbrt(U(g));                               /* 1+(1-y)^2, y = (1-cos*)/2 */
+  double y; if (U(g) < 3*gy0/(3*gy0+gy2)) y = U(g); else y = 1-cbrt(U(g));                 /* y = (1-cos*)/2 */
   double Et = e+el, px = el*sn*cos(ph), py = el*sn*sin(ph), pz = e+el*c;                     /* total momentum, neutrino along z */
   double s = 2*e*el*(1-c); *ep = e; *mu = 1; if (s <= 1e-14*Et*Et) return 1-fd(el/T[z]-eta[z]);
   double w = sqrt(s), G = Et/w, bx = px/Et, by = py/Et, bz = pz/Et;
@@ -136,12 +139,15 @@ static void follow(rng *g, int z, double r, double mu, double e, double w, tally
 
 int main(int argc, char **argv) {
   mode = atoi(argv[2]); long N = atof(argv[3]); int niter = atoi(argv[4]), test = argc > 5 ? atoi(argv[5]) : 0; nes = argc > 6 ? atoi(argv[6]) : 0;
-  FILE *f = fopen(argv[1],"r"); if (fscanf(f,"%d %d",&nz,&ng) != 2) return 2;
+  int sp; FILE *f = fopen(argv[1],"r"); if (fscanf(f,"%d %d %d",&nz,&ng,&sp) != 3) return 2;
+  if (sp == 2) { gsp = 1; gy0 = 0.23129*0.23129; gy2 = 0.73129*0.73129; } else if (sp != 3) return 2;
   for (int j=0;j<ng;j++) { if (fscanf(f,"%lf",&eg[j]) != 1) return 2; eg[j] = log(eg[j]); }
   for (int z=0;z<nz;z++) {
-    if (fscanf(f,"%lf %lf %lf %lf %lf %lf %lf %lf",&r0[z],&r0[z+1],&T[z],&nn[0][z],&nn[1][z],&al[z],&X[z],&eta[z]) != 8) return 2;
+    if (fscanf(f,"%lf %lf %lf %lf %lf %lf %lf %lf %lf",&r0[z],&r0[z+1],&T[z],&nn[0][z],&nn[1][z],&al[z],&X[z],&eta[z],&etan[z]) != 9) return 2;
     electrons(z);
-    Mz[z] = 1.2*pow(1+7*sqrt(T[z]/MN),2);
+    /* generous: a bound of 1.2 (..)^2 loses 1e-4 of the collisions, all of them large energy gains, and leaves a closed
+     * box 0.4% (T = 10 MeV) to 1.1% (20 MeV) too cold */
+    Mz[z] = 3.6*pow(1+7*sqrt(T[z]/MN),2);
     double *a[3] = {lka[z],lks[z],lkr[z]};
     for (int k=0;k<3;k++) for (int j=0;j<ng;j++) { if (fscanf(f,"%lf",&a[k][j]) != 1) return 2; a[k][j] = log(fmax(a[k][j],1e-40)); } }
   fclose(f);
@@ -186,7 +192,7 @@ int main(int argc, char **argv) {
         int surf = !test && U(&g) < 0.1; z = surf ? 0 : (int)(U(&g)*nz); if (z >= nz) z = nz-1; Tz = T[z];
         int kk = U(&g) < 0.5 ? 3 : 1; for (int q=0;q<kk;q++) e -= 1.15*Tz*log(U(&g));         /* mixture of e^2 exp and exp */
         double x = e/(1.15*Tz), pe = (0.5*0.5*x*x+0.5)*exp(-x)/(1.15*Tz);
-        double occ = 4*4*PI*C/(HC*HC*HC)*e*e*fd(e/Tz)/pe*al[z];
+        double occ = gsp*4*PI*C/(HC*HC*HC)*e*e*fd(e/Tz-etan[z])/pe*al[z];
         if (surf) { r = r0[0]; mu = sqrt(U(&g)); w = occ/4*4*PI*r*r/0.1; }
         else { double a = r0[z]*r0[z]*r0[z], b = r0[z+1]*r0[z+1]*r0[z+1]; r = cbrt(a+(b-a)*U(&g)); mu = 2*U(&g)-1;
           w = occ*interp(lka[z],e)*X[z]*4*PI/3*(b-a)*nz/(test ? 1 : 0.9); }
@@ -194,7 +200,7 @@ int main(int argc, char **argv) {
     for (int k=1;k<nt;k++) { double *a = (double*)&th[0], *b = (double*)&th[k]; for (size_t q=0;q<sizeof(tally)/sizeof(double);q++) a[q] += b[q]; }
     tally *t = &th[0]; double L = log(E1/E0)/NEB;
     for (int z=0;z<nz;z++) { double v = 4*PI/3*(pow(r0[z+1],3)-pow(r0[z],3)); for (int b=0;b<NEB;b++) {
-      double a = E0*exp(b*L), c = E0*exp((b+1)*L); fblk[z][b] = fmin(1,t->tr[z][b]/C/v/(4*4*PI/(HC*HC*HC)*(c*c*c-a*a*a)/3)); } }
+      double a = E0*exp(b*L), c = E0*exp((b+1)*L); fblk[z][b] = fmin(1,t->tr[z][b]/C/v/(gsp*4*PI/(HC*HC*HC)*(c*c*c-a*a*a)/3)); } }
     printf("# iteration %d: Ndot %.5e /s  L %.5e erg/s  <E> %.4f  rmsE %.4f  (eff. packets %.2e)  collisions/packet %.1f  rate lost by the cap %.1e\n",it,t->esc[0],t->esc[1]*1.60217733e-6,t->esc[1]/t->esc[0],sqrt(t->e2/t->esc[0]),t->esc[0]*t->esc[0]/t->esc[2],t->coll/N,t->clip/t->coll);
     fflush(stdout);
     if (it == niter) { printf("# zone r_out[cm] T Ndot L[erg/s] (at infinity) heat[erg/s] n[cm^-3] <E>_density f(E bins)\n");

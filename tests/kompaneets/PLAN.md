@@ -262,16 +262,24 @@ A run has failed if it stops early, prints NaN, "no tolerance after 100 iteratio
 
 ## Results and checks (2026-12-27)
 
-20 Msun (`mesa20.short`), SFHo. On minus off at 100-150 ms after bounce, 12 / 18 groups: <E> nux -8.1 / -8.3%, L nux -1.8 / -1.9%, number of nux +6.9 / +7.0%, L anue +2.3 / +2.3%, <E> nue -0.9 / -1.0%, <E> anue -0.9 / -1.1%, gain heating +10 / +11%, shock radius +3.5 / +3.7%. Suppression (R3) changes these by less than 0.3 points. Runs that differ only in the time step agree to 0.15%. The central temperature changes by up to 5% with 12 groups and by at most 1.9%, with the other sign, with 18: noise of the inner core.
+20 Msun (`mesa20.short`), SFHo. On minus off at 100-150 ms after bounce, 12 / 18 groups: <E> nux -8.1 / -8.3%, L nux -1.8 / -1.9%, number of nux +6.9 / +7.0%, L anue +2.3 / +2.3%, <E> nue -0.9 / -1.0%, <E> anue -0.9 / -1.1%, gain heating +10 / +11%, shock radius +3.5 / +3.7%. Suppression (R3) changes these by less than 0.3 points. Runs that differ only in the time step agree to 0.15%.
 
-**Is the size right?** `montecarlo/`: Monte Carlo transport with exact two-body kinematics for nucleons and electrons, continuous energies and no closure, on the frozen profile 59 ms after bounce, against GR1D with frozen matter (`HYDRO=0 VORDER=0`). Change of nux at 500 km by the energy exchange with nucleons:
+**Centre.** With the new 12-group table the innermost 1-2 km (about 0.001 Msun in 1 km) are cooler with the flag on. Six on-off pairs that differ only in the phase 3 time step factor (0.50 to 0.45, from the same two states at 19 ms): central temperature -1.0 +- 0.1% at 40-60 ms and -2.3 +- 0.7% at 150-200 ms, every run with the flag on below every run with it off, but between -0.9% and -5% in the single pairs. Runs that lose fewer leptons from the centre are cooler (correlation of T and Ye -0.90). With the old 12-group table and with 18 groups the centre is 0.5-1% warmer instead. The term itself exchanges next to no energy there. So: a real tendency with this table, amplified by zone-scale differences between runs; cause not known. Inside 10 km the mean temperature is lower by 0.04-1% in all runs. The other results do not depend on it: 6+6 runs give <E> nux -7.54 +- 0.01%, L nux -1.08 +- 0.01%, heating +13.4 +- 0.04%, shock radius +4.11 +- 0.05% at 150-200 ms.
+
+**Is the size right?** `montecarlo/`: Monte Carlo transport with exact two-body kinematics for nucleons and electrons, continuous energies and no closure, on the frozen profile 59 ms after bounce, against GR1D with frozen matter (`HYDRO=0 VORDER=0`). Change at 500 km by the energy exchange with nucleons (errors: scatter of 3-6 independent runs):
 
 | | <E> | L | number |
 |---|---|---|---|
-| no electron scattering: Monte Carlo | -20.9 +- 0.1% | -3.7 +- 0.1% | +21.8 +- 0.2% |
+| nux, no electron scattering: Monte Carlo | -20.8 +- 0.2% | -4.2 +- 0.2% | +20.9 +- 0.1% |
 | GR1D 12 / 18 groups | -21.0 / -21.4% | -4.1 / -4.6% | +21.3 / +21.4% |
-| with electron scattering: Monte Carlo | -9.1 +- 0.2% | -4.0 +- 0.5% | +5.7 +- 0.6% |
+| nux, with electron scattering: Monte Carlo | -8.9 +- 0.1% | -4.5 +- 0.1% | +4.8 +- 0.1% |
 | GR1D 12 / 18 groups | -9.2 / -9.4% | -4.7 / -5.0% | +5.0 / +4.9% |
+| anue, no electron scattering: Monte Carlo | -0.64 +- 0.01% | +0.81 +- 0.09% | +1.46 +- 0.08% |
+| GR1D 12 / 18 groups | -0.59 / -0.81% | +0.68 / +0.81% | +1.28 / +1.63% |
+| anue, with electron scattering: Monte Carlo | -0.47 +- 0.02% | +0.61 +- 0.06% | +1.09 +- 0.06% |
+| GR1D 12 / 18 groups | -0.47 / -0.57% | +0.58 / +0.65% | +1.05 / +1.23% |
+
+(2026-12-28: anue added. The nux numbers replace earlier ones, -9.1 / -4.0 / +5.7% with and -20.9 / -3.7 / +21.8% without electron scattering: the Monte Carlo capped rare scatterings with a large energy gain, which left a closed box 1.1% too cold at T = 20 MeV and 0.1% at 5 MeV; now 0.03% at 20 MeV.) The frozen star leaves out the reaction of the gas: in the full runs L anue rises by 1.2% at this time and by 2.6% at 150-200 ms. nue have not been checked with the Monte Carlo.
 
 The Monte Carlo reproduces the exact heating integral of the paper's Table I, NuLib's electron-scattering kernel to 0.1%, and Fermi-Dirac spectra in a closed box. It shares with GR1D the background, the absorption opacities and Eq. (4) of the paper. Keil, Raffelt & Janka (2003) find -8 to -15% in <E> with their own Monte Carlo.
 
@@ -280,7 +288,7 @@ The Monte Carlo reproduces the exact heating integral of the paper's Table I, Nu
 **Closure.** Recomputing the Eddington factor between `M1_implicitstep` and `M1_Kompaneets` changes the result by at most 4e-4 of the on-off effect through bounce and 1e-4 at 59 ms. Not done.
 
 **Tables.** The new 12-group table has bremsstrahlung for nue and anue and the virial correction, the 18-group table of 2021 and `NuLib_SFHo_noweakrates_12.h5` do not: above 1e14 g/cc their low-energy nue absorption is up to 1e4 times weaker.
-Two 12-group runs with that old table, flag off and on, are going (`RunDir/R6_old12_k0`, `_k1`), for a comparison of 12 and 18 groups with the same physics.
+On minus off with matching physics (`RunDir/R6_old12_k0`, `_k1` against the 18-group runs), 100-150 ms, 12 / 18 groups: <E> nux -8.1 / -8.3%, L nux -1.8 / -1.9%, number of nux +6.8 / +7.0%, L anue +2.2 / +2.3%, <E> anue -1.0 / -1.1%, gain heating +10.3 / +10.7%, shock radius +3.5 / +3.7%. The new 12-group table gives the same within 0.1 points: neither the number of groups nor the table matters for the effect.
 
 **Effect of f > 1.** Moving everything above f = 1 to the next higher group after every step (number conserved) changes luminosities, mean energies and shock radius up to 10 ms after bounce by at most 0.002%, with 12 and 18 groups. GR1D's transport was left as it is.
 
