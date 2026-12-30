@@ -109,6 +109,11 @@ subroutine allocate_vars
   allocate(q_M1p(n1,number_species,number_groups,3,2)) !conserved variables
   allocate(q_M1m(n1,number_species,number_groups,3,2)) !conserved variables
   allocate(q_M1_extra(n1,number_species,number_groups,4)) !closure variables
+  allocate(L_M1(n1,number_species),gflux_M1(n1,number_species),gcen_M1(n1),dlngam_M1(n1))
+  allocate(hvis_M1(n1,number_species,number_groups),hrot_M1(n1,number_species,number_groups))
+  allocate(hphi_M1(n1,number_species),hphip_M1(n1,number_species),hphim_M1(n1,number_species))
+  allocate(bQ_M1(n1,number_species,number_groups,2))
+  allocate(Aint_M1(n1,number_species),src_M1(n1,number_species),torque_M1(n1))
   allocate(q_M1_extrap(n1,number_species,number_groups,1,2)) !closure variables
   allocate(q_M1_extram(n1,number_species,number_groups,1,2)) !closure variables
   allocate(q_M1_old(n1,number_species,number_groups,3)) !conserved variables

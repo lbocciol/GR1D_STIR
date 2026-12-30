@@ -327,6 +327,10 @@ subroutine M1_implicitstep(dts_lab,implicit_factor)
            if (GR) then
               sourceG(j,2) = implicit_factor*dts*onealp*W2m* &
                    4.0d0*pi*x1(k)*rho(k)*h*(1.0d0+v2m)
+              if (M1_carry_j) then
+                 sourceG(j,1) = sourceG(j,1) - implicit_factor*dts*onealp*(hrot_M1(k,i,j)+hvis_M1(k,i,j))
+                 sourceG(j,2) = sourceG(j,2) - implicit_factor*dts*onealp*gcen_M1(k)*invX2
+              endif
            else
               if (do_effectivepotential) then
                  sourceG(j,2) =  implicit_factor*dts*onealp*dphidr(k)
@@ -370,6 +374,8 @@ subroutine M1_implicitstep(dts_lab,implicit_factor)
                    X2*(mgrav(k)*invr2 + 4.0d0*pi*x1(k)* &
                    (press(k)+rho(k)*h*W2m*v2m)) - &
                    (eddyff(j)+eddytt(j))*invr)
+              if (M1_carry_j) sourceG(j+number_groups,1) = sourceG(j+number_groups,1) - &
+                   implicit_factor*dts*onealp*(gflux_M1(k,i)+gcen_M1(k)*eddyff(j))
            else
               if (do_effectivepotential) then
                  sourceG(j+number_groups,1) = implicit_factor*dts*onealp*( -&
@@ -904,6 +910,13 @@ subroutine M1_implicitstep(dts_lab,implicit_factor)
                       heatterm_NL(:)*invX2**2*Kdownrr) + Yupr(:)*X2*invalp*dWdt +  &
                       Xuprr(:)*X2*dWdr - Xuprr(:)*X2*X2*invalp*dWvuprdt - &
                       heatterm_NL(:)*invX2*dWvuprdr)
+                 if (M1_carry_j) then !shift with rotation, as gravity with the opposite sign
+                    velocity_coeffs(:,1) = velocity_coeffs(:,1) - gcen_M1(k)*onealp*oneW*(Z(:)*onev*invX-Yupr(:))
+                    velocity_coeffs(:,2) = velocity_coeffs(:,2) - gcen_M1(k)*onealp*oneW*(Yupr(:)*onev*oneX-Xuprr(:)*X2)
+                    velocity_coeffs(4,1) = velocity_coeffs(4,1) - dlngam_M1(k)/dts
+                    velocity_coeffs(1,1) = velocity_coeffs(1,1) + onealp*sum(q_M1_old(k,i,:,1)* &
+                         (hrot_M1(k,i,:)+hvis_M1(k,i,:)))/sum(q_M1_old(k,i,:,1)) !mean over groups
+                 endif
               else
                  stop "here too"
                  velocity_coeffs(:,1) = onealp*(oneW*(-2.0d0*Xupff(:)*onev*invX*x1(k)) + &
@@ -1518,6 +1531,7 @@ subroutine M1_implicitstep(dts_lab,implicit_factor)
         M1_matter_source(k,2) = M1_matter_source(k,2) - onealp*oneX*Sr
         !energy term, units of reduced(energy/cm^3/s/srad), Shibata 7.8
         M1_matter_source(k,3) = M1_matter_source(k,3) + onealp*Stnalpha
+        src_M1(k,i) = onealp*Stnalpha
         !ye term, units of reduced(#/cm^3/s/srad), Shibata 7.9
         M1_matter_source(k,4) =  M1_matter_source(k,4) + onealp*Stnum
         !$OMP END CRITICAL

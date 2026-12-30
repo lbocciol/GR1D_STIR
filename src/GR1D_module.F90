@@ -253,6 +253,14 @@ module GR1D_module
   real*8,allocatable,save :: v_prev(:)
   ! W and v of the frame of the M1 moments, see M1/M1_frame.F90. Without rotation W, v and 1
   real*8,allocatable,save :: W_M1(:),W_M1p(:),W_M1m(:),v_M1(:),v_M1p(:),v_M1m(:),gam_M1(:)
+  ! angular momentum of the neutrinos and shift of their energies with rotation, see M1/M1_angmom.F90
+  integer :: M1_rotation_level = 2      ! 1: only the frame of M1_frame.F90, 2: with angular momentum and shift
+  logical :: M1_carry_j = .false.       ! level 2, rotation, GR and M1
+  real*8,allocatable,save :: L_M1(:,:),gflux_M1(:,:),gcen_M1(:),hvis_M1(:,:,:),hrot_M1(:,:,:),dlngam_M1(:)
+  real*8,allocatable,save :: hphi_M1(:,:),hphip_M1(:,:),hphim_M1(:,:),bQ_M1(:,:,:,:)
+  real*8,allocatable,save :: Aint_M1(:,:),src_M1(:,:),torque_M1(:)
+  logical :: M1_rotation_shear = .true. ! .false. only in tests: standard M1 has no neutrino viscosity
+  real*8 :: J_escaped_M1 = 0.0d0, J_nu_M1 = 0.0d0
   real*8,allocatable,save :: vphi(:),vphim(:),vphip(:)
   ! added for turbulence
   real*8,allocatable,save :: v_turbp(:),v_turbm(:)

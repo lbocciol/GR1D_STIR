@@ -15,6 +15,7 @@ subroutine M1_explicitterms(dts,implicit_factor)
   !inputs:
   real*8 :: dts !time step
   real*8 :: dtz !time step of a zone, dts/gam_M1
+  real*8 :: coeffs_phi(6,2) !the part of velocity_coeffs that goes with dphidr
   real*8 :: implicit_factor !time step
 
   !local, spatial
@@ -93,6 +94,7 @@ subroutine M1_explicitterms(dts,implicit_factor)
   ! turbulence
   real*8 :: diffusive_turb_flux, grad_Enu, D_nu_turb
   real*8 :: Lambda_mixp
+  real*8 :: Aflux_interface(n1) !flux of the angular momentum of the neutrinos over r
   
   !counters
   integer i,j,k,j_prime,jj,ii
@@ -101,6 +103,7 @@ subroutine M1_explicitterms(dts,implicit_factor)
   flux_M1 = 0.0d0
   flux_M1_energy = 0.0d0
   flux_M1_scatter = 0.0d0
+  Aint_M1 = 0.0d0
 
   CALL GetThisTime(t1)
 
@@ -119,7 +122,7 @@ subroutine M1_explicitterms(dts,implicit_factor)
   !$OMP k,oneWm,oneWp,kappa_inter,ipeclet_mean,a_asym,l_min_thin,l_max_thin, &
   !$OMP p,discrim,sqrtdiscrim,l_min_thick,l_max_thick,l_min,l_max,Jkplus1,Jk,diffusive_flux, &
   !$OMP advected_energy,M1flux_interface,limitingflux,rm,rp,dx,M1flux_diff, &
-  !$OMP diffusive_turb_flux, grad_Enu, D_nu_turb, Lambda_mixp)
+  !$OMP diffusive_turb_flux, grad_Enu, D_nu_turb, Lambda_mixp, Aflux_interface)
   do j=1,number_groups
      do i=1,number_species_to_evolve
 
@@ -137,6 +140,7 @@ subroutine M1_explicitterms(dts,implicit_factor)
         M1eddy_space_minus = q_M1m(:,i,j,3,1)
         M1chi_space_plus = q_M1_extrap(:,i,j,1,1)
         M1chi_space_minus = q_M1_extram(:,i,j,1,1)
+        Aflux_interface = 0.0d0
 
         !now find speeds at each interface
         do k=ghosts1,M1_imaxradii
@@ -431,6 +435,12 @@ subroutine M1_explicitterms(dts,implicit_factor)
                 !(1.0d0-a_asym) * diffusive_turb_flux
                 (1.0d0-a_asym)**4 * diffusive_turb_flux
 
+           !angular momentum of the neutrinos, same scheme
+           if (M1_carry_j.and.k.gt.ghosts1) call M1_angmom_interface(k,i,a_asym,l_min(3),l_max(3), &
+                (/M1en_space_plus(k),M1en_space_minus(k+1)/),(/M1flux_space_plus(k),M1flux_space_minus(k+1)/), &
+                (/M1eddy_space_plus(k),M1eddy_space_minus(k+1)/),(/M1chi_space_plus(k),M1chi_space_minus(k+1)/), &
+                M1flux_interface(k,1),Aflux_interface(k))
+
            !shift interface flux to geometric mean is the difference
            !is too large.  This helps the deleptonziation burst
            !stablely evolve
@@ -453,6 +463,12 @@ subroutine M1_explicitterms(dts,implicit_factor)
                 )
            
         enddo
+
+        if (M1_carry_j) then
+           !$OMP CRITICAL (m1_fint)
+           Aint_M1(:,i) = Aint_M1(:,i) + Aflux_interface
+           !$OMP END CRITICAL (m1_fint)
+        endif
 
         do k=ghosts1+1,M1_imaxradii
            rm = x1i(k)
@@ -501,7 +517,7 @@ subroutine M1_explicitterms(dts,implicit_factor)
      !$OMP velocity_coeffs,i,M1en_energy,M1en_energy_fluid,M1flux_energy,M1eddy_energy, &
      !$OMP M1pff_energy,M1qrrr_energy,M1qffr_energy,j,littlefactors,velocity,M1flux_energy_interface, &
      !$OMP logdistro,loginterface_distroj,interface_distroj,xi,temp_term,FL,FR,ep,M1flux_diff_energy, &
-     !$OMP em,de,enext,h,dtz)
+     !$OMP em,de,enext,h,dtz,coeffs_phi)
      do k=ghosts1+1,M1_imaxradii
         dtz = dts/gam_M1(k)
         if (GR) then
@@ -628,6 +644,9 @@ subroutine M1_explicitterms(dts,implicit_factor)
                 heatterm_NL(:)/X(k)**4*Kdownrr) + Yupr(:)*X(k)**2/alp(k)*dWdt +  &
                 Xuprr(:)*X(k)**2*dWdr - Xuprr(:)*X(k)**4/alp(k)*dWvuprdt - &
                 heatterm_NL(:)/X(k)**2*dWvuprdr)
+           coeffs_phi(:,1) = alp(k)*oneW*(Z(:)*onev/X(k)-Yupr(:))
+           coeffs_phi(:,2) = alp(k)*oneW*(Yupr(:)*onev*X(k)-Xuprr(:)*X(k)**2)
+           if (M1_carry_j) velocity_coeffs(4,1) = velocity_coeffs(4,1) - dlngam_M1(k)/dtz
         else
            if (do_effectivepotential) then
               velocity_coeffs(:,1) = alp(k)*(oneW*(-2.0d0*Xupff(:)*onev*x1(k)) + &
@@ -685,6 +704,12 @@ subroutine M1_explicitterms(dts,implicit_factor)
 
               velocity(j,1) = sum(littlefactors(j,:)*velocity_coeffs(:,1))
               velocity(j,2) = sum(littlefactors(j,:)*velocity_coeffs(:,2))
+              if (M1_carry_j) then !shift with rotation, as gravity with the opposite sign
+                 velocity(j,1) = velocity(j,1) - gcen_M1(k)*sum(littlefactors(j,:)*coeffs_phi(:,1)) + &
+                      alp(k)*(hrot_M1(k,i,j)+hvis_M1(k,i,j))*littlefactors(j,1)
+                 velocity(j,2) = velocity(j,2) - gcen_M1(k)*sum(littlefactors(j,:)*coeffs_phi(:,2)) + &
+                      alp(k)*hrot_M1(k,i,j)*littlefactors(j,2)
+              endif
 
            enddo
 

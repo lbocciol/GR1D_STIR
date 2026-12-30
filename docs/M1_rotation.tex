@@ -1,0 +1,569 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,tikz}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\pd}{\partial}
+\newcommand{\dvr}{\frac{1}{r^2}\pd_r r^2}
+\newcommand{\vphi}{v_\varphi}
+\newcommand{\WM}{W_{\rm M}}
+\newcommand{\vM}{v_{\rm M}}
+\newcommand{\jgas}{j_{\rm gas}}
+\newcommand{\tts}{\tfrac23}
+\newcommand{\Pp}{P_\varphi}
+\newcommand{\Fp}{F_\varphi}
+\title{Rotation in the M1 transport of GR1D}
+\author{}
+\date{\today}
+\begin{document}
+\maketitle
+
+\noindent
+This document describes how M1 treats rotating gas (\texttt{do\_rotation = 1}): what was wrong, what is solved now, where it is in the code, and how it was tested. There are two parts, selected with \texttt{M1\_rotation\_level}:
+\begin{itemize}
+\item \textbf{Level 1}: the moments belong to one consistent frame, that of an observer who rotates with the gas (Section~\ref{sec:frame}).
+\item \textbf{Level 2} (default): in addition the neutrinos carry angular momentum away from the gas (Section~\ref{sec:angmom}), and their energies shift on the way through layers that rotate differently (Section~\ref{sec:shift}).
+\end{itemize}
+Without rotation the results are bit-identical to the code before the change.
+
+%=====================================================================
+\section{Notation and frames}
+
+\paragraph{Gas.}
+GR1D follows rotation in 1.5D~\cite{oconnorott}. The radial velocity is $v$, the velocity along the rotation at the equator is $\vphi=\Omega r$, and averages over a sphere give the factor $\tts$:
+\begin{equation}
+\frac{1}{W^2}=1-v^2-\tts\vphi^2 ,\qquad S_\varphi=\rho h W^2\vphi r .
+\label{eq:hydroW}
+\end{equation}
+$S_\varphi$ is \texttt{q(:,5)}. It does not contain the $\tts$, so the angular momentum of the star is $\tts\int X S_\varphi\,dV$.
+
+\paragraph{Three frames.}
+\begin{center}
+\begin{tikzpicture}[>=stealth,font=\small,
+  box/.style={draw,rounded corners=2pt,align=center,minimum width=3.7cm,minimum height=1.35cm}]
+\node[box] (lab) at (0,0) {\textbf{lab}\\[1pt] clock $t$\\ metric, hydro};
+\node[box,fill=black!6] (obs) at (5.9,0) {\textbf{rotating observer}\\[1pt] clock $t/\gamma$\\ $E,\,F,\,P$ of M1};
+\node[box] (gas) at (11.8,0) {\textbf{gas}\\[1pt] emission, opacities,\\ $J,\,H,\,K$};
+\draw[->] (lab) -- node[above]{boost along $\varphi$} node[below]{$\gamma$} (obs);
+\draw[->] (obs) -- node[above]{boost along $r$} node[below]{$\WM,\ \vM$} (gas);
+\end{tikzpicture}
+\end{center}
+The rotating observer moves with $\vphi$ but not with $v$. For this observer the gas moves only radially.
+
+\paragraph{Neutrinos.}
+$E$, $F$, $P$ are the energy density, radial flux and radial pressure seen by the rotating observer, in an orthonormal frame, per energy group and steradian. In the code \texttt{q\_M1(:,:,:,1)}$\,=E$, \texttt{(2)}$\,=XF$, \texttt{(3)}$\,=X^2P/E$. The pressure along the rotation is $\Pp=(E-P)/2$. The factors $\alpha$ and $X$ of the metric are left out in the text unless they matter; Table~\ref{tab:code} refers to the routines that contain them.
+
+%=====================================================================
+\section{What was wrong}
+\label{sec:wrong}
+
+All M1 formulas in GR1D are radial Lorentz boosts. They need $W^2(1-v^2)=1$. The old code used the hydro $W$ of Eq.~(\ref{eq:hydroW}), which contains $\vphi$, together with $v$ alone. With rotation
+\begin{equation}
+a\equiv W^2(1-v^2)>1 .
+\end{equation}
+
+\paragraph{Consequences.}
+Take a source $s$ per four-volume that is isotropic in the gas frame. The old code added $Ws$ to $E$ and $Wvs$ to $F$ per time $dt$, and computed $J=W^2(E-2vF+v^2P)$.
+\begin{itemize}
+\item The number of neutrinos in the code, $W(E-vF)/\epsilon$, grows by $W^2(1-v^2)\,s/\epsilon=a\,s/\epsilon$ instead of $s/\epsilon$.
+\item The heat taken from the gas at fixed $S_\varphi$ is $W(Ws-v\,Wvs)=a\,s$ instead of $s$.
+\item For $v=0$, $dJ/dt=W^2\,Ws=W^3s$. The correct rate is $s/\gamma=s/W$, so $J$ changes too fast by $W^4=a^2$.
+\item For $v=0$, the drag of scattering on the flux is $W^3\kappa_sF$ instead of $\kappa_sF/\gamma$, too large by $a^2$. The drag of absorption is $W\kappa_aF$, too large by $a$.
+\end{itemize}
+$J$ still reached equilibrium with the gas, but $E$ did not: in trapped gas without radial velocity it was too small by $1/W^2$.
+
+\paragraph{Size.}
+Between $10^{11}$ and $10^{13}$ g/cm$^3$, in dumps shortly before the collapse to a black hole: $a=1.05$--$1.09$ (045.0), $1.03$--$1.15$ (043.0), $1.32$--$1.41$ (16TI).
+
+%=====================================================================
+\section{Level 1: one consistent frame}
+\label{sec:frame}
+
+\paragraph{Definitions.}
+\begin{equation}
+\WM=\sqrt{1+W^2v^2},\qquad \gamma=\frac{W}{\WM},\qquad \vM=\gamma v=\frac{Wv}{\WM} .
+\label{eq:frame}
+\end{equation}
+Then
+\begin{equation}
+\WM^2(1-\vM^2)=1,\qquad \frac{1}{\gamma^2}=1-\tts\vphi^2 .
+\end{equation}
+The first relation means that every formula of M1 holds as it is, with $\WM$, $\vM$ instead of $W$, $v$. The second shows that $\gamma$ is the Lorentz factor of the rotation alone, also when the gas moves radially.
+
+\paragraph{The factor $1/\gamma$.}
+The number of neutrinos per lab volume is $\gamma N$, with $N$ the density seen by the observer. The radial flux of neutrinos and the number emitted per four-volume are the same in both frames. So, for each energy group,
+\begin{equation}
+\pd_t(\gamma E)+\dvr F=s-\kappa_aE+\dots
+\quad\Rightarrow\quad
+dE=\frac{dt}{\gamma}\Big(s-\kappa_aE-\dvr F+\dots\Big)
+\label{eq:dtgam}
+\end{equation}
+for constant $\gamma$. This is time dilation: during $dt$ only $dt/\gamma$ passes for the observer. \emph{The time step of the code is not changed.} All zones take the same $dt$, set as before; $1/\gamma$ multiplies the change of $E$ and $F$. It applies to all terms alike: spatial flux, coupling of the energy groups, and interactions. With $1/\gamma$ in the interactions only, the luminosity of a rotating layer in steady state would be too low by $1/\gamma$.
+
+\paragraph{When $\gamma$ changes.}
+Eq.~(\ref{eq:dtgam}) conserves $\gamma E$ and $\gamma F$. When the hydro changes $\gamma$ of a zone, $E$ and $F$ are multiplied by $\gamma_{\rm old}/\gamma_{\rm new}$. Otherwise neutrinos would appear or vanish.
+
+\paragraph{Exchange with the gas.}
+Let $(G^t,G^r)$ be the four-force on the gas in the frame of the observer. Per lab volume and lab time the gas gets
+\begin{equation}
+\dot S_r=G^r,\qquad \dot\tau=\frac{G^t}{\gamma}\quad\text{(at fixed }S_\varphi),\qquad \text{leptons as before.}
+\label{eq:exchange1}
+\end{equation}
+The heat in the gas frame is then
+\begin{equation}
+W\big(\dot\tau-v\,\dot S_r\big)=W\Big(\frac{G^t}{\gamma}-vG^r\Big)=\WM\big(G^t-\vM G^r\big),
+\label{eq:heat}
+\end{equation}
+which is exactly the heating rate per four-volume in the gas frame. The gas loses exactly the energy that $E$ gains.
+
+\paragraph{Metric.}
+The terms with $\pd_rm$, $\pd_tm$ and $\pd_r\phi$ describe the gravity of the gas and keep the full $W$ and $v$. Time derivatives get a factor $\gamma$, because M1 counts the time of the observer.
+
+%=====================================================================
+\section{Level 2: angular momentum of the neutrinos}
+\label{sec:angmom}
+
+\paragraph{Why.}
+Emission is isotropic in the gas frame, so in the lab the neutrinos move on average with the gas. Per energy in the frame of the observer they take
+\begin{equation}
+\jgas=\gamma\vphi r
+\end{equation}
+from the gas. At level 1 the gas keeps this angular momentum. It loses energy, and therefore inertia, at fixed $S_\varphi$, and rotates faster. In reality emission alone leaves $\vphi$ unchanged.
+
+The local loss alone is not enough. Energy leaves the gas deep inside, but the neutrinos scatter on their way out, take on the local rotation again and again, and escape with that of the neutrinosphere. This requires one new quantity.
+
+\paragraph{Definition.}
+$A=r\,T^{t\varphi}$ is the angular momentum of the neutrinos per lab volume, one number per species and zone (summed over energy groups, without the $\tts$, as $S_\varphi$). A boost along $\varphi$ gives
+\begin{equation}
+A=r\gamma^2\big[\vphi(E+\Pp)+(1+\vphi^2)\Fp\big],
+\label{eq:A}
+\end{equation}
+where $E$ and $\Pp$ are now summed over groups and $\Fp$ is the flux along the rotation that the observer sees. Solved for $\Fp$, with the $\tts$ of the average over the sphere,
+\begin{equation}
+\Fp=\frac{1}{1+\tts\vphi^2}\Big[\frac{A}{r\gamma^2}-\vphi(E+\Pp)\Big] .
+\label{eq:j}
+\end{equation}
+Neutrinos that rotate with the gas have $\Fp=0$. $\Fp/E$ is taken to be the same for all energy groups. This is the largest error for real stars (Section~\ref{sec:tests}).
+
+\paragraph{Pressure $P_{r\varphi}$.}
+It follows from the closure of M1. In the gas frame $K_{r\varphi}=\frac{3\chi-1}{2}\,H_rH_\varphi J/H^2$. A radial boost gives
+\begin{equation}
+P_{r\varphi}=\frac{k+\vM}{1+k\vM}\,\Fp ,\qquad k=\frac{3\chi-1}{2}\,\frac{J}{H_r},\qquad k\to0.6\,\frac{H_r}{J}\ \text{for small }H_r .
+\label{eq:prphi}
+\end{equation}
+
+\paragraph{Evolution.}
+\begin{equation}
+\pd_tA+\dvr\,r\gamma\big(\vphi F+P_{r\varphi}+P^{\rm shear}_{r\varphi}\big)=-\mathcal T ,
+\qquad
+\mathcal T=\jgas\,G^t+r\gamma\,\WM\bar\kappa\,\Fp .
+\label{eq:evolA}
+\end{equation}
+$\mathcal T$ is the torque on the gas. The first term is the angular momentum of the net exchanged energy. The second is the drag on neutrinos that do not rotate with the gas; $\bar\kappa$ is the mean of $\kappa_a+\kappa_s$ weighted with $E$. The flux through an interface uses the scheme of $E$ and $F$: limited values on both sides, the same signal speeds, and the same blend with the diffusive flux in opaque zones.
+
+\paragraph{Solution in a zone.}
+Let $A^*$ be $A$ after the divergence, and $c=dt\,\WM\bar\kappa/(1+\tts\vphi^2)$. Eqs.~(\ref{eq:j}) and (\ref{eq:evolA}) are linear in $A$ and are solved implicitly:
+\begin{equation}
+A=\frac{A^*-dt\,\jgas G^t+c\,\jgas(E+\Pp)}{1+c/\gamma},
+\qquad
+\mathcal T=\frac{A^*-A}{dt} .
+\label{eq:solve}
+\end{equation}
+\begin{itemize}
+\item Opaque, $c\to\infty$: $A\to\gamma\jgas(E+\Pp)$. The neutrinos rotate with the gas.
+\item Transparent, $c\to0$, $G^t=0$: $A=A^*$. There is no torque.
+\item The torque is defined as the difference, so the sum of gas and neutrinos is conserved to rounding.
+\end{itemize}
+
+\paragraph{Transport by shear.}
+Where the mean free path $\lambda$ is not small, neutrinos carry angular momentum between layers with different $\Omega$, also without a net flux $F$. This is radiative viscosity. The shear of the rotating observers is $2\sigma_{r\varphi}=\gamma^2r\,\pd_r\Omega$. To first order in $\lambda$ it distorts the distribution $f$ by $\lambda\,2\sigma_{r\varphi}\,n_rn_\varphi\,\epsilon\,\pd_\epsilon f$. The average $\langle n_r^2n_\varphi^2\rangle$ is $1/15$. Integration by parts over $\epsilon$ gives $-(4+s)$, where $s=d\ln\lambda/d\ln\epsilon$:
+\begin{equation}
+P^{\rm shear}_{r\varphi}=-w\,\frac{4+s}{15}\,\lambda E\,\gamma^2r\,\pd_r\Omega ,
+\qquad
+\lambda=\frac{1}{\kappa_a+\kappa_s+1/r} .
+\label{eq:shear}
+\end{equation}
+The factor is $4/15$ for an opacity that does not depend on energy, and $2/15$ for $\kappa\propto\epsilon^2$, the value of Guilet et al.~\cite{guilet}. In the dumps the opacity at the neutrinosphere goes as $\epsilon^{1.7}$ to $\epsilon^{2.0}$. The term $1/r$ limits $\lambda$ where the gas is transparent. The weight
+\begin{equation}
+w=\max\!\big(0,\,1-2|F|/E\big)
+\end{equation}
+is twice the fraction of neutrinos that move inwards, for two streams that are each isotropic in their half space. Transport against the flow needs neutrinos in both directions; outside the neutrinosphere almost none move inwards. $s$, $\lambda$ and $w$ are evaluated per energy group, and the sum over groups is taken. $w$ and the limit on $\lambda$ are model choices. They were not fitted to the Monte Carlo of Section~\ref{sec:tests}. Standard M1 has no such term (Section~\ref{sec:shibata}).
+
+\paragraph{Effect on the gas.}
+\begin{equation}
+\dot S_\varphi=\mathcal T,\qquad
+\dot\tau=\frac{G^t}{\gamma}+\tts\,\Omega\,\mathcal T .
+\label{eq:exchange2}
+\end{equation}
+The new term is the work of the torque. It leaves the heat (\ref{eq:heat}) unchanged, because at fixed entropy a change of $S_\varphi$ costs exactly $\tts\Omega\,dS_\varphi$. The energy density for the metric becomes $E+\tts\Omega A$: the rotational energy of the neutrinos is now paid for by the gas.
+
+%=====================================================================
+\section{Level 2: shift of the energies}
+\label{sec:shift}
+
+\paragraph{Origin.}
+Along a free path in flat space the lab energy and the angular momentum of a neutrino are constant. The energy $\epsilon$ seen by the local rotating observer is not, because this observer is accelerated and neighbouring observers move differently. The exact equations are derived in Section~\ref{sec:shibata}. With the average over the sphere, the energy of the neutrinos changes by
+\begin{equation}
+\dot E=\tts\gamma^2\big(\Omega^2r\,F-r\,\pd_r\Omega\,P_{r\varphi}\big) ,
+\label{eq:g}
+\end{equation}
+and the energy groups are shifted at the same rate. The first term is the centrifugal force: in M1 it stands next to $\pd_r\phi$ with the opposite sign. The second is the work of the pressure $P_{r\varphi}$ on the shear. In total $E+\tts\Omega A$ is conserved.
+
+\paragraph{Force on the flux.}
+The radial momentum of the neutrinos gets the centrifugal force and a Coriolis force from $\Fp$:
+\begin{equation}
+\dot F=\tts\gamma^2\Big[\Omega^2r\,(E+\Pp)+2\,\Omega\,\Fp\Big] .
+\label{eq:force}
+\end{equation}
+
+\paragraph{Terms that vanish in steady state.}
+What advances in time is $\gamma(E+\tts\vphi\Fp)$ and $\gamma(F+\tts\vphi P_{r\varphi})$. At the end of each step the change of the second parts is taken off from $E$ and $F$.
+
+\paragraph{Limits.}
+\begin{itemize}
+\item \emph{Rigid rotation}: only the centrifugal force is left. Rotation then only replaces $\phi$ by $\phi-\ln\gamma$, and thermal equilibrium means that $\alpha T/\gamma$ is constant.
+\item \emph{Free streaming to a layer at rest}: $\epsilon_\infty=\gamma\epsilon$ on average for neutrinos that are emitted by the gas.
+\end{itemize}
+
+\paragraph{Energies rise by more than $\gamma$.}
+In rigid rotation the neutrinos gain a factor $\gamma_\nu/\gamma_{\rm em}$ while they scatter from the layer of emission to the neutrinosphere, and another $\gamma_\nu$ when they escape. The mean energy at infinity grows by up to $\gamma_\nu^2/\gamma_{\rm em}$.
+
+\paragraph{Shear.}
+The viscous transport (\ref{eq:shear}) does work on the neutrinos, too. Their energy grows at the rate
+\begin{equation}
+\frac{d\ln E}{dt'}\Big|_{\rm shear}=w\,\tts\,\frac{4+s}{15}\,\lambda\,\gamma^4\,(r\,\pd_r\Omega)^2 ,\qquad dt'=dt/\gamma .
+\label{eq:shearwork}
+\end{equation}
+
+\paragraph{Gas that spins up.}
+When $\gamma$ of a zone grows at fixed lab volume, the volume at rest grows with $\gamma$ along the rotation and the neutrinos do work: $dE=-(E+\Pp)\,d\ln\gamma$. The part with $E$ is the conservation of $\gamma E$, the part with $\Pp$ shifts the groups. For neutrinos that rotate with the gas
+\begin{equation}
+dE+\tts A\,d\Omega=0 ,
+\end{equation}
+so $E+\tts\Omega A$ is conserved here too.
+
+\paragraph{Why level 2 is one step.}
+The energy that the shift gives to the neutrinos is rotational energy of the gas, taken through the torque. With the torque alone the gas would pay for energy that never reaches the neutrinos. With the shift alone energy would come from nothing.
+
+%=====================================================================
+\section{Relation to Shibata et al.~(2011)}
+\label{sec:shibata}
+
+The M1 equations of GR1D follow Shibata et al.~\cite{shibata}, who evolve moments in the lab frame. Here $E$ and $F$ belong to a rotating observer. Ref.~\cite{shibata} does not treat rotation. Its equations are general, for any velocity $u^\mu$ of the gas and all components $F_i$; rotation is the case $u^\varphi\neq0$. This section applies them to rotating gas, shows that the result is equivalent to Sections~\ref{sec:frame} to~\ref{sec:shift}, what is neglected, and why this frame was chosen.
+
+\paragraph{One tensor, two observers.}
+Both start from the same covariant equation for the radiation tensor (their Eq.~3.18),
+\begin{equation}
+\nabla_\beta M^{\alpha\beta}_{(\nu)}-\frac{\pd}{\pd\nu}\Big(\nu M^{\alpha\beta\gamma}_{(\nu)}\nabla_\gamma u_\beta\Big)=S^\alpha_{(\nu)} .
+\end{equation}
+$E$ and $F$ are projections of $M^{\alpha\beta}$ on an observer. The choice is free: ``it is possible to choose any fiducial frame in the moment formalism''~\cite{shibata}. The components for two observers are related by a Lorentz boost, also in curved spacetime~\cite{park}. The energy $\nu$ is that in the gas frame in both cases. The observer is accelerated, so the projection contains additional terms.
+
+\paragraph{Why not the lab frame.}
+For rotating gas the general equations need $F_\varphi$, and $u^\mu$ must contain the rotation. GR1D has only $F_r$, and $u^\mu=[W/\alpha,Wv^r,0,0]$~\cite{oconnor15}. With rotation $F_\varphi$ cannot be left out: trapped neutrinos have $F_\varphi^{\rm lab}=\gamma^2\vphi(E+\Pp)$, of the order of $\vphi E$. For the rotating observer it is zero where neutrinos are trapped and small elsewhere. In the dumps $|\Fp|/E\le0.014$ (045.0) and $\le0.05$ (16TI), while $\vphi$ reaches 0.36 and 0.66. The old code was not the scheme of Ref.~\cite{shibata} either: its $u^\mu$ had the $W$ of the rotation without the velocity.
+
+\paragraph{Exact equations of the rotating observer.}
+In flat space, at the equator, with $\Omega'=\pd_r\Omega$ and all components of the tensor:
+\begin{align}
+\pd_t\big[\gamma(E+\vphi\Fp)\big]+\dvr F&=\gamma^2\Omega^2r\,F-\gamma^2r\Omega'\,P_{r\varphi}+G ,
+\label{eq:exactE}\\
+\pd_t\big[\gamma(F+\vphi P_{r\varphi})\big]+\dvr P-\frac{P_\theta+\Pp}{r}&=\gamma^2\Omega^2r\,(E+\Pp)+2\gamma^2\Omega\,\Fp+G_r .
+\label{eq:exactF}
+\end{align}
+These are the equations of Sections~\ref{sec:frame} to~\ref{sec:shift}, with the $\tts$ of the average over the sphere. Neglected are:
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item $\Fp$ in the closure, which knows only $F$. It has no effect in the test below ($<0.01\%$ in the luminosity).
+\item The work of $\Fp$ when the gas spins up. It matters only if $\Omega$ doubles within a light crossing time (0.4\% in the luminosity); for four crossing times it is below 0.1\%.
+\item The difference between latitudes, as in the hydro.
+\end{itemize}
+Where luminosities are extracted, at 500 km, energy fluxes of the two observers differ by $2\times10^{-4}$.
+
+\paragraph{Numerical proof.}
+This is not a comparison with a result published in Ref.~\cite{shibata}. \texttt{shibata\_lab.py} is a solver written for this test. It takes their general lab-frame equations, integrated over energy, in flat space, and inserts $u^\mu=\gamma(1,0,0,\Omega)$ for the rotating sphere of Section~\ref{sec:tests}. It evolves $E$, $F_r$ and $F_\varphi$ with constant opacity. Two choices are not from Ref.~\cite{shibata}: the maximum entropy closure is applied in the gas frame, as in GR1D, and there is no flux between latitudes. The solver shares no code with GR1D and contains none of the terms of Sections~\ref{sec:frame} to~\ref{sec:shift}; the effects of rotation come out by themselves. Standard M1 has no neutrino viscosity, so the shear term is switched off in this comparison.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+& effect of rotation & \multicolumn{2}{c}{difference in luminosity [\%]} & \multicolumn{2}{c}{angular momentum loss, ratio}\\
+\cmidrule(lr){3-4}\cmidrule(l){5-6}
+Rotation law, largest speed & on luminosity [\%] & 160 zones & 320 zones & 160 zones & 320 zones\\
+\midrule
+rigid, 0.2 & $+2.9$ & $-0.01$ & $-0.003$ & 0.998 & 1.000\\
+rigid, 0.4 & $+12.6$ & $-0.03$ & $-0.02$ & 0.998 & 1.000\\
+constant $j$ outside, 0.2 & $+3.4$ & $-0.02$ & $-0.01$ & 0.997 & 0.999\\
+constant $j$ outside, 0.4 & $+15.2$ & $-0.08$ & $-0.02$ & 0.997 & 0.999\\
+fast thin layer, 0.2 & $+2.0$ & $-0.01$ & $-0.01$ & 0.993 & 0.998\\
+fast thin layer, 0.4 & $+9.0$ & $-0.15$ & $-0.04$ & 0.992 & 0.998\\
+\bottomrule
+\end{tabular}
+\caption{M1 of GR1D in the rotating frame against M1 in the lab frame, both without the shear term. The lab solution is at $\sin^2\theta=\tts$, which is what 1.5D assumes. The differences in luminosity are per cent of the luminosity, not of the effect of rotation; each code is compared with its own run without rotation.}
+\label{tab:lab}
+\end{table}
+
+\noindent
+The differences go to zero with the grid spacing: the two frames solve the same equations. Zone by zone, $E$ and $F$ agree to 0.1--0.2\% (rms, 320 zones). Averaging the lab solution over six latitudes instead changes the luminosity by up to 0.4\% and the angular momentum loss by about 3\%. When the source is switched on suddenly, the luminosities differ by at most 1.3\% during the rise (320 zones); without the terms that vanish in steady state (Section~\ref{sec:shift}) it was 3--5\%. The comparison shows that the change of frame is consistent. It does not test what both versions share, the M1 closure; that is what the Monte Carlo is for, and the distance to it is much larger.
+
+\paragraph{Literature.}
+The angular momentum per neutrino, $\jgas$ times its energy, and the loss $\tts LR_\nu^2\Omega$ for emission from a sphere agree with Baumgarte \& Shapiro~\cite{baumgarte} (who refer to Kazanas 1977) and with the upper limit in Camelio et al.~\cite{camelio} (from Epstein 1978). Moments in more than one frame are common~\cite{park,cardall}. No paper was found that solves M1 for a star in 1.5D with observers who rotate with the gas, so the evidence is the comparison above and the Monte Carlo.
+
+%=====================================================================
+\section{In the code}
+
+\paragraph{Order of one step} (\texttt{Step.F90}):
+\begin{enumerate}\setlength{\itemsep}{0pt}
+\item hydro;
+\item \texttt{M1\_frame}: $\WM$, $\vM$, $\gamma$; rescale $E$, $F$;
+\item opacities, reconstruction, closure;
+\item \texttt{M1\_rotation\_shift}: the terms (\ref{eq:g}), (\ref{eq:force}) and (\ref{eq:shearwork});
+\item \texttt{M1\_explicitterms}, \texttt{M1\_implicitstep}, and the Kompaneets term if it is on (same frame and $dt/\gamma$);
+\item \texttt{M1\_angmom}: $A$ and the torque;
+\item \texttt{M1\_conservativeupdate}: gas; then \texttt{M1\_frame} again (\texttt{driver.F90}).
+\end{enumerate}
+
+\begin{table}[h]
+\centering\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+Equation & Routine & Variables\\
+\midrule
+(\ref{eq:frame}) frame & \texttt{M1\_frame} & \texttt{W\_M1, v\_M1, gam\_M1} (\texttt{p}, \texttt{m}: interfaces)\\
+(\ref{eq:dtgam}) $dt/\gamma$ & \texttt{M1\_explicitterms}, \texttt{M1\_implicitstep} & \texttt{dtz}; \texttt{dts} from \texttt{dts\_lab}\\
+(\ref{eq:exchange1}), (\ref{eq:exchange2}) gas & \texttt{M1\_conservativeupdate} & \texttt{dtau, dSr, dSphi}\\
+(\ref{eq:j}) $\Fp$ & \texttt{M1\_rotation\_shift} & \texttt{hphi\_M1}$\,=\Fp/E$\\
+(\ref{eq:prphi}) $P_{r\varphi}/\Fp$ & \texttt{M1\_phi\_transport} & \\
+(\ref{eq:evolA}) flux of $A$ & \texttt{M1\_angmom\_interface} & \texttt{Aint\_M1}\\
+(\ref{eq:evolA}), (\ref{eq:solve}) $A$, torque & \texttt{M1\_angmom} & \texttt{L\_M1}$\,=XA$, \texttt{torque\_M1}, \texttt{src\_M1}$\,=\alpha G^t$\\
+(\ref{eq:shear}) shear & \texttt{M1\_shear\_lambda}, \texttt{M1\_angmom} & \texttt{lam}; \texttt{shr, fl}\\
+(\ref{eq:g}) energy & \texttt{M1\_rotation\_shift} & \texttt{gcen\_M1, hrot\_M1}\\
+(\ref{eq:force}) force & \texttt{M1\_rotation\_shift} & \texttt{gflux\_M1, gcen\_M1}\\
+terms that vanish in steady state & \texttt{M1\_angmom} & \texttt{bQ\_M1}\\
+(\ref{eq:shearwork}) work of the shear & \texttt{M1\_rotation\_shift} & \texttt{hvis\_M1}\\
+gas that spins up & \texttt{M1\_frame}, \texttt{M1\_explicitterms} & \texttt{dlngam\_M1}\\
+\bottomrule
+\end{tabular}
+\caption{Where the equations are. All routines from \texttt{M1\_rotation\_shift} on are in \texttt{M1\_angmom.F90}.}
+\label{tab:code}
+\end{table}
+
+\paragraph{Output.}
+\texttt{dat.h5} has the scalars \texttt{neutrino\_angular\_momentum} and \texttt{escaped\_angular\_momentum}, next to \texttt{total\_angular\_momentum} of the gas.
+
+\paragraph{Restart files.}
+Files of rotating runs have the entry \texttt{M1\_rotating\_frame}, at level 2 also \texttt{L\_M1}. A file without them is converted when it is read, with a message: $J$ and the flux in the gas frame are kept, $E$, $F$, $P$ are made from them, and $A$ starts with $\Fp=0$.
+\begin{itemize}
+\item Such a restart is not smooth. $E$ of trapped neutrinos grows from $J/W^2$ to $J$, and the gravitational mass jumps (045.0: $4\times10^{-4}\,M_\odot$ at level 1, $1\times10^{-3}\,M_\odot$ at level 2). The core then contracts for a few ms. Collapse times should come from runs that used the new form from the start.
+\item An older binary reads the new files without a message, but takes $E$ and $F$ for the old moments. This must be avoided.
+\end{itemize}
+
+%=====================================================================
+\section{Tests}
+\label{sec:tests}
+
+All tests are in \texttt{tests/m1\_rotation}; \texttt{README.md} there says how to run them.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}p{10.6cm}l@{}}
+\toprule
+Test & Result\\
+\midrule
+Real M1 routines against exact Lorentz boosts, 2000 random states ($\vphi\le0.7$, $|v|\le0.4$): heat, four-force, radial momentum, leptons & $\le1.1\times10^{-9}$\\
+\quad the same with the old $W$ and $v$ & errors of order 1\\
+$\gamma E$, $\gamma F$ kept; gas loses what $E$ gains; torque of emission; no torque if $\Fp=0$ & $\le1\times10^{-15}$\\
+Factor $1/\gamma$, particles with lab time only ($\vphi=0.3$, $0.55$, $0.7$), $\Fp$ counted & exact\\
+\quad without $\Fp$, as in M1 & within 0.6\%\\
+Rigid rotation, opaque, $T/\gamma$ constant: flux relative to that of constant $T$, level 2 & $-0.0002$\\
+\quad level 1 (no shift) & $-1.0008$\\
+Rotating sphere, against M1 in the lab frame with $F_\varphi$ (general equations of Ref.~\cite{shibata}): luminosity change, angular momentum loss & see Table~\ref{tab:lab}\\
+Rotating sphere: angular momentum of gas, neutrinos and escaped & $<10^{-14}$\\
+No rotation, 20 steps, strict floating point, against the code before & bit-identical\\
+$\vphi=0$ with \texttt{do\_rotation} 0 and 1, 20 steps & $\le2\times10^{-11}$\\
+Restart in the middle of 20 steps, level 2 & $1\times10^{-15}$\\
+Debug build (array bounds, invalid operations, division by zero), 045.0 and 16TI & clean\\
+Lepton budget of 045.0 over 1.5 ms, level 1, not accounted for & 1.4\% (before: 11.8\%)\\
+\bottomrule
+\end{tabular}
+\caption{Checks. The lepton budget is relative to the leptons that left with neutrinos; a run without rotation has 5.4\%. The identities of this document are checked with \texttt{check\_equations.py}.}
+\end{table}
+
+\paragraph{Rotating sphere against Monte Carlo.}
+Emission mostly in the core, isotropic scattering around it with optical depth about 13. The Monte Carlo follows $4\times10^8$ particles in three dimensions in the lab frame, with $\vphi=\Omega r\sin\theta$. It uses no moments, no closure, no rotating observer, and no grid in space or energy. A second, independently written code (\texttt{mc\_star.c}, below) agrees with it to 0.03\% in luminosity and mean energy and 0.1\% in angular momentum.
+
+\emph{Correction.} In the first version of this test the Monte Carlo emitted only inside $r=20$, M1 also weakly outside, out to $r=36$. For constant opacity this is 0.3\% of the emission but 1.8\% of what escapes, for $\kappa\propto\epsilon^2$ 4.5\%. Most of the difference without rotation that was given then (2.3\%, and 5.7\% for $\kappa\propto\epsilon^2$) was this error. The numbers here are from the corrected version.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{M1_rotation_sphere.pdf}
+\caption{Rotating sphere, M1 (160 zones, 18 groups) against Monte Carlo, largest speed 0.4. Mean energy and luminosity are changes against the same sphere without rotation. Three rotation laws, each with constant opacity and with $\kappa\propto\epsilon^2$. The statistical errors are smaller than the symbols.}
+\label{fig:sphere}
+\end{figure}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}llccccccc@{}}
+\toprule
+& & \multicolumn{2}{c}{change of $L$ [\%]} & \multicolumn{2}{c}{change of $\langle\epsilon\rangle$ [\%]} & \multicolumn{3}{c}{$J$ loss, M1/MC}\\
+$\kappa$ & rotation & M1, $\infty$ & MC & M1, $\infty$ & MC & 80 & 160 & $\infty$ zones\\
+\midrule
+const. & rigid & 12.9 & 13.5 & 9.1 & 9.9 & 0.94 & 0.93 & 0.92\\
+& constant $j$ outside & 16.9 & 18.6 & 8.8 & 10.4 & 0.86 & 0.85 & 0.85\\
+& fast thin layer & 13.1 & 15.0 & 9.2 & 11.1 & 0.66 & 0.64 & 0.63\\
+$\propto\epsilon^2$ & rigid & 10.1 & 9.5 & 9.1 & 8.9 & 1.04 & 1.03 & 1.03\\
+& constant $j$ outside & 7.2 & 6.7 & 7.8 & 6.7 & 1.00 & 0.99 & 0.99\\
+& fast thin layer & 6.9 & 6.8 & 6.6 & 7.0 & 0.84 & 0.83 & 0.83\\
+\bottomrule
+\end{tabular}
+\caption{Largest speed 0.4. ``$\infty$'': extrapolated from 160 and 320 zones; runs with 640 zones agree with the extrapolation to 0.04 percentage points. Statistical errors of the Monte Carlo: 0.02 points for $L$ and $\langle\epsilon\rangle$, 0.1\% for $J$.}
+\label{tab:sphere}
+\end{table}
+
+\noindent
+\emph{Without rotation} M1 agrees with the Monte Carlo to 0.5\% (constant opacity) and 0.6\% ($\kappa\propto\epsilon^2$).
+\emph{Zones:} from 160 zones to the limit the changes by rotation move by at most 0.6 percentage points, for constant opacity by 0.1. \emph{Energy groups:} between 18 and 72 groups nothing changes for constant opacity, and at most 0.4 points for $\kappa\propto\epsilon^2$. What remains is the error of the equations, not of the grid (next paragraph): up to 18\% of the change for largest speeds up to 0.4, and up to 25\% at 0.6. With 4 times smaller or larger optical depth it is up to 24\% and 13\%. The angular momentum loss is within 16\% (23\% at 0.6) except for the thin layer, where the mean free path is comparable to the width of the layer; there up to 37\% (43\%) are missing. At level 1 rotation has no effect on the signal, and the old code had the wrong sign for the luminosity.
+
+\emph{Choices in the shear term.} The weight $1-2F/E$ and the limit $1/r$ of the mean free path are choices of the model. With the weight $1-F/E$ the angular momentum loss is 6--16\% larger, closer to the Monte Carlo for constant opacity and further away in two of three cases with $\kappa\propto\epsilon^2$. With no weight at all it is up to 1.48 times the Monte Carlo. The limit $1/r$ changes at most 4\% of the luminosity change. The choices were not tuned to these results.
+
+\paragraph{Exact solution for slow rotation.}
+Along a straight ray in the lab frame $\ell=r\sin\theta\,n_\varphi$ is constant, and the energy in the gas frame is $D\epsilon$ with $D=\gamma(1-\Omega\ell)$. With the opacity $\kappa=\kappa_a+\kappa_s$ and the emissivity $q$ of the gas frame ($q$ contains the scattering)
+\begin{equation}
+\frac{df}{ds}=D\,q(D\epsilon)-D\,\kappa(D\epsilon)\,f .
+\end{equation}
+Expanded in the speed, $f=f_0+\ell K+f_2$, every order is a transfer problem of the non-rotating sphere with known sources. The angular momentum loss follows from $K$ (first order), the changes of luminosity and mean energy from $f_2$ (second order). There is no closure, no moment and no random number, only a grid, which is extrapolated (\texttt{exact\_sphere.py}). Checks: an opaque sphere gives $\Delta L/L=\Delta\langle\epsilon\rangle/\langle\epsilon\rangle=b^2/3$ and a homogeneous transparent one $b^2/5$ ($b$: speed at the equator); the moments of the solution satisfy the equations of energy, momentum and angular momentum that level~2 solves, with an error that vanishes with the grid.
+
+\emph{Monte Carlo against exact solution}, extrapolated to speed zero: all 18 numbers (three rotation laws, two opacities; $L$, $\langle\epsilon\rangle$, $J$) agree within 1.6 standard deviations. The difference between M1 and the Monte Carlo is therefore an error of M1.
+
+\emph{Closure or angular momentum?} In a copy of GR1D's M1 the Eddington factor, or $\Fp$, $P_{r\varphi}$ and the third moment $Q_{rr\varphi}$, or both, are read from the exact solution (\texttt{closure\_or\_angmom.py}, Table~\ref{tab:exchange}). With both pieces exact M1 gives the exact result to 2\% for constant opacity. The exact Eddington factor alone changes little, the exact angular momentum alone removes most of the error. So the error is in the relation of $P_{r\varphi}$ and $\Fp$ (Eqs.~\ref{eq:prphi}, \ref{eq:shear}) and in the common $\Fp/E$ of all groups. The closure matters only for the nearly transparent sphere with constant opacity.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lllcccc@{}}
+\toprule
+$\kappa$ & optical depth & rotation & as it is & exact closure & exact $\Fp,P_{r\varphi}$ & both\\
+\midrule
+const. & $\times1$ & rigid & 0.99\,/\,0.96 & 0.97\,/\,0.96 & 1.03\,/\,1.02 & 1.00\,/\,1.00\\
+& & constant $j$ & 0.96\,/\,0.90 & 0.96\,/\,0.90 & 1.01\,/\,1.01 & 1.01\,/\,1.00\\
+& & thin layer & 0.92\,/\,0.87 & 0.92\,/\,0.88 & 1.01\,/\,1.01 & 1.01\,/\,1.01\\
+& $\times\frac14$ & rigid & 1.09\,/\,1.12 & 1.03\,/\,1.04 & 1.01\,/\,1.00 & 1.01\,/\,1.01\\
+& & constant $j$ & 1.00\,/\,0.94 & 0.96\,/\,0.94 & 1.07\,/\,1.03 & 1.01\,/\,1.01\\
+& & thin layer & 1.06\,/\,1.12 & 1.01\,/\,1.02 & 0.97\,/\,0.99 & 1.00\,/\,1.00\\
+$\propto\epsilon^2$ & $\times1$ & rigid & 1.10\,/\,1.06 & 1.09\,/\,1.06 & 1.03\,/\,1.02 & 1.01\,/\,1.01\\
+& & constant $j$ & 1.09\,/\,1.16 & 1.10\,/\,1.15 & 1.03\,/\,1.07 & 1.03\,/\,1.06\\
+& & thin layer & 1.03\,/\,0.96 & 1.02\,/\,0.95 & 1.05\,/\,1.04 & 1.04\,/\,1.04\\
+& $\times\frac14$ & rigid & 1.23\,/\,1.19 & 1.21\,/\,1.17 & 1.04\,/\,1.02 & 1.02\,/\,1.02\\
+& & constant $j$ & 1.23\,/\,1.18 & 1.22\,/\,1.18 & 1.09\,/\,1.07 & 1.07\,/\,1.06\\
+& & thin layer & 1.08\,/\,0.99 & 1.10\,/\,1.00 & 1.04\,/\,1.03 & 1.05\,/\,1.03\\
+\bottomrule
+\end{tabular}
+\caption{Change of luminosity\,/\,mean energy by rotation in M1, relative to the exact solution, largest speed 0.1. M1 with 18 groups, extrapolated from 160 and 320 zones. With 4 times larger optical depth ``as it is'' is between 0.92 and 1.12; there the grid error of M1 is not smaller than what one wants to measure.}
+\label{tab:exchange}
+\end{table}
+
+\emph{Other treatments, tested on paper only.} (a) Eqs.~(\ref{eq:evolA})--(\ref{eq:shear}) for every energy group instead of the sum. (b) Two equations of moments for $K$, that is for $\Fp$ and $P_{r\varphi}$ of every group, closed with the maximum entropy distribution for the local $F/E$; here shear needs no extra term. (c) The same, closed with $P_{r\varphi}/\Fp$ of $K$ itself. None contains a number to fit. Over the 18 cases (three rotation laws, two opacities, three optical depths) the angular momentum loss relative to the exact one is
+\begin{center}\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+& as it is & (a)$^*$ & (b) & (c)\\
+\midrule
+$J$ loss / exact & 0.66 -- 1.15 & 0.66 -- 1.00 & 0.94 -- 1.08 & 0.85 -- 1.03\\
+\bottomrule
+\end{tabular}
+
+{\footnotesize $^*$ 12 of the 18 cases, coarser grid}
+\end{center}
+(b) makes the luminosity of the transparent sphere worse, by up to 15\%, and (c) loses too little angular momentum when the sphere is opaque. The aim, set before the test, was 5\% in all cases. None reaches it, and the code was not changed (\texttt{phi\_moments.py}).
+
+\paragraph{Real stars against Monte Carlo.}
+Three frozen profiles: 045.0 at 0.60 and 0.70 s (level~2 run, 215 and 315 ms after bounce) and 16TI, which rotates much faster, at 2.95 s. Temperature, chemical potential, opacities, lapse, metric, infall and rotation are taken from the restart file and do not change. M1 runs until it is steady. \texttt{mc\_star.c} follows $1$--$2\times10^8$ particles on the same profile with redshift, bending of the rays, infall and rotation, at 300 km. ``Change by rotation'' compares with the same profile and $\vphi=0$.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}llccccccc@{}}
+\toprule
+& & \multicolumn{2}{c}{change of $L$ [\%]} & \multicolumn{2}{c}{change of $\langle\epsilon\rangle$ [\%]} & \multicolumn{3}{c}{M1/MC $-1$ with rotation [\%]}\\
+& & M1 & MC & M1 & MC & $L$ & $\langle\epsilon\rangle$ & $J$ loss\\
+\midrule
+045.0, 0.60 s & $\nu_e$ & 0.8 & 0.6 & 0.9 & 0.8 & 1.7 & $-0.7$ & $-0.6$\\
+& $\bar\nu_e$ & 1.0 & 0.7 & 1.0 & 0.8 & 2.0 & $-0.4$ & 0.0\\
+& $\nu_x$ & 2.2 & 1.9 & 2.2 & 1.9 & 3.9 & $-1.3$ & 3.5\\
+045.0, 0.70 s & $\nu_e$ & 2.0 & 1.4 & 2.2 & 1.7 & 1.5 & $-0.7$ & $-1.1$\\
+& $\bar\nu_e$ & 2.5 & 1.8 & 2.5 & 2.0 & 1.9 & $-0.3$ & $-0.6$\\
+& $\nu_x$ & 5.3 & 4.9 & 5.4 & 4.8 & 2.4 & $-0.8$ & 0.0\\
+16TI, 2.95 s & $\nu_e$ & 15.2 & 8.9 & 14.4 & 10.0 & 4.8 & 4.3 & $-0.8$\\
+& $\bar\nu_e$ & 16.4 & 10.5 & 15.4 & 11.4 & 4.3 & 4.7 & $-3.2$\\
+& $\nu_x$ & 20.1 & 17.6 & 19.0 & 17.3 & $-2.4$ & 1.7 & $-14.9$\\
+\bottomrule
+\end{tabular}
+\caption{Frozen stars, M1 with 12 energy groups and zones 4 times finer than in the runs. Statistical errors of the Monte Carlo: up to 0.05 points for the changes of $\nu_e$ and $\bar\nu_e$, up to 0.16 for $\nu_x$.}
+\label{tab:star}
+\end{table}
+
+\noindent
+\emph{Zones.} With the zones of the runs $L$ of $\nu_e$ and $\bar\nu_e$ is the same to 0.1\% (16TI: 0.7\%). For $\nu_x$ it is 2\% (0.60 s) and 3\% (0.70 s) lower than with 4 times finer zones, and 8\% in 16TI. The change by rotation moves by at most 0.4 points (0.9 in 16TI).
+\emph{Energy groups.} From 12 to 48 groups $L$ rises by 1--1.4\%, and the change of $\langle\epsilon\rangle$ by rotation falls by 0.1--0.4 points (0.6--0.8 in 16TI).
+
+\emph{In 045.0} rotation is responsible for an error of 0.2--0.7\% of the luminosity. The rest of the difference to the Monte Carlo is there without rotation too. The angular momentum loss, all species together, is right to 1\%. The \emph{additional} energy loss through rotation, all species together, is 1.1\% (0.60 s) and 2.7\% (0.70 s) of the luminosity instead of 0.9\% and 2.1\%: too large by a factor 1.3. \emph{In 16TI} the error from rotation is about 6\% of the luminosity of $\nu_e$ and $\bar\nu_e$, the factor is 1.5, and 4\% of the angular momentum loss are missing.
+
+\emph{Cause.} The exact solution for slow rotation was computed for $\nu_e$ of the profile at 0.70 s without gravity and infall, where the error is as large. The luminosity changes by 1.48\% (Monte Carlo $1.41\pm0.05$\%). M1 gives 2.00\% with 12 and 1.92\% with 48 groups, 1.55\% with the exact $\Fp$ and $P_{r\varphi}$, and 1.49\% with the exact Eddington factor too. The error is again in the angular momentum, but here it is not the shear term: without it 1.99 instead of 2.04\% (full profile). It is the common $\Fp/E$ of all groups. Neutrinos of low energy are already free where those of high energy still rotate with the gas. The same equations solved for every group give 1.61\% (24 groups). That would be the first thing to change if fast rotators have to be more accurate; for the angular momentum of the test spheres it alone is not an improvement. 16TI, with rotation slowed down to 40\% to stay in the range of the expansion, gives the same picture.
+
+
+%=====================================================================
+\section{What it changes: 045.0 from the progenitor}
+\label{sec:runs}
+
+Five runs of the same rotating progenitor, which forms a black hole. Bounce is at 385 ms in all of them. Collapse is when the central lapse falls below 0.4.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+& old M1 & level 1 & level 1 + K. & level 2 & level 2 + K.\\
+\midrule
+Collapse, ms after bounce & 366.7 & 359.5 & 358.0 & 331.1 & 331.7\\
+Core at collapse: $M_{\rm grav}$ [M$_\odot$] & 2.74 & 2.73 & 2.73 & 2.68 & 2.68\\
+\quad $cJ/GM^2$ & 0.57 & 0.57 & 0.57 & 0.51 & 0.51\\
+Neutrinos since bounce [$10^{53}$ erg] & 1.55 & 1.54 & 1.53 & 1.49 & 1.49\\
+\quad their angular momentum [$10^{48}$ g cm$^2$/s] & -- & -- & -- & 2.4 & 2.4\\
+\midrule
+\multicolumn{6}{@{}l}{265 ms after bounce ($t=0.65$ s), at 500 km:}\\
+$L$ [$10^{52}$ erg/s], $\nu_e$ & 11.5 & 11.6 & 11.7 & 12.0 & 12.1\\
+\quad $\bar\nu_e$ & 11.3 & 11.5 & 11.5 & 12.0 & 12.1\\
+\quad $\nu_x$ & 16.1 & 16.5 & 16.3 & 18.4 & 18.1\\
+$\langle\epsilon\rangle$ [MeV], $\nu_e$ & 15.5 & 15.5 & 15.5 & 16.0 & 16.0\\
+\quad $\bar\nu_e$ & 18.1 & 18.1 & 18.1 & 18.7 & 18.6\\
+\quad $\nu_x$ & 19.2 & 19.3 & 18.1 & 20.5 & 19.2\\
+$cJ/GM^2$ of the core & 0.513 & 0.513 & 0.513 & 0.479 & 0.479\\
+Central density [$10^{14}$ g/cm$^3$] & 6.46 & 6.52 & 6.51 & 6.82 & 6.79\\
+\bottomrule
+\end{tabular}
+\caption{K.: with the Kompaneets term. The core is the matter above $10^{11}$ g/cm$^3$; its values at collapse are extrapolated from the last three restart files over 2 to 20 ms. Mean energies are those of GR1D's groups, as seen by the infalling gas.}
+\label{tab:runs}
+\end{table}
+
+\noindent
+With level 2 the black hole forms 36 ms earlier than with the old M1, 10\% of the time since bounce. Level 1 alone gives 7 ms. Neutrinos carry 7\% of the angular momentum of the core away and the core loses energy faster; which of the two matters more was not separated. The angular momentum loss is right to 1\%, but the additional energy loss is 1.3 times too large (Table~\ref{tab:star}). If all 28 ms between level 1 and level 2 came from the energy, this would be 7 ms; that is a rough upper limit for this error of the 36 ms. The Kompaneets term changes the collapse by $+0.7$ ms with level 2 and by $-1.6$ ms with level 1, which is nothing in practice; it lowers the mean energy of $\nu_x$ by 6\%.
+
+\emph{Conservation.} Angular momentum of gas, neutrinos and escaped neutrinos: $3\times10^{-5}$ of the total over the whole run. Energy: the balance is off by 0.0006 (old), 0.0003 (level 1) and 0.0008 M$_\odot$ (level 2) at 0.65 s, and by 0.0015, 0.0010 and 0.0021 M$_\odot$ at 0.70 s. This is not better than before: the error grows in all versions when the core becomes very compact.
+
+%=====================================================================
+\section{Limits}
+\begin{itemize}
+\item \textbf{Latitude.} Rotation enters only through averages over a sphere, as in the hydro. An observer at the pole or the equator sees a different signal.
+\item \textbf{Spectrum.} The mean energy shifts; the broadening of the spectrum by rotation is not included. $\Fp/E$ is one number for all energy groups of a species; this makes the luminosity of $\nu_e$ and $\bar\nu_e$ rise too much with rotation (Section~\ref{sec:tests}).
+\item \textbf{Accuracy.} For rotation as in 045.0 the error from rotation is below 1\% of the luminosity, less than the error of M1 without rotation. For stars that rotate as fast as 16TI it is about 6\%.
+\item \textbf{Shear.} The shear term is too small where the mean free path is as large as the layer that shears. In a test made for this case a third of the angular momentum loss is missing
+\item \textbf{Energy.} The exchange conserves energy exactly. The total energy of a full run is conserved about as well as before, not better (Section~\ref{sec:runs}).
+\item \textbf{Turbulence.} \texttt{start.F90} stops if rotation and turbulence are both on. This combination was never tested and is not part of this work.
+\item \textbf{Very fast rotation.} If the core has more angular momentum than a neutron star can hold, the centrifugal force stops the collapse early and a real star flattens. A spherical code cannot follow that, whatever the transport does.
+\end{itemize}
+
+\begin{thebibliography}{9}\setlength{\itemsep}{0pt}
+\bibitem{shibata} M.~Shibata, K.~Kiuchi, Y.~Sekiguchi, Y.~Suwa, Prog.\ Theor.\ Phys.\ 125, 1255 (2011), arXiv:1104.3937.
+\bibitem{oconnor15} E.~O'Connor, arXiv:1411.7058 (2015).
+\bibitem{oconnorott} E.~O'Connor, C.~D.~Ott, Class.\ Quantum Grav.\ 27, 114103 (2010), arXiv:0912.2393.
+\bibitem{park} M.-G.~Park, arXiv:astro-ph/0601635 (2006).
+\bibitem{cardall} C.~Y.~Cardall, E.~Endeve, A.~Mezzacappa, arXiv:1209.2151 (2013).
+\bibitem{baumgarte} T.~W.~Baumgarte, S.~L.~Shapiro, arXiv:astro-ph/9801294 (1998).
+\bibitem{camelio} G.~Camelio, L.~Gualtieri, J.~A.~Pons, V.~Ferrari, arXiv:1601.02945 (2016).
+\bibitem{guilet} J.~Guilet, E.~M\"uller, H.-T.~Janka, MNRAS 447, 3992 (2015), arXiv:1410.1874.
+\end{thebibliography}
+
+\end{document}

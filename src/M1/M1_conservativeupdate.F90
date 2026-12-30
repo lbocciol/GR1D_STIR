@@ -11,7 +11,7 @@ subroutine M1_conservativeupdate(dts)
 
   implicit none
 
-  real*8 :: dDye,dtau,dSr,dts
+  real*8 :: dDye,dtau,dSr,dts,dSphi
   integer k
   real*8 :: oneX,maxye
   integer gaintracker,maxyeloc
@@ -74,6 +74,11 @@ subroutine M1_conservativeupdate(dts)
 
      q(k,2) = qold(k,2) + dSr
      q(k,3) = qold(k,3) + dtau
+     if (M1_carry_j) then !torque of the neutrinos and its work, see M1_angmom
+        dSphi = 4.0d0*pi*dts*torque_M1(k)
+        q(k,5) = qold(k,5) + dSphi
+        q(k,3) = q(k,3) + twothirds*vphi(k)/x1(k)*dSphi
+     endif
      q(k,4) = qold(k,4) + dDye
 
      if (abs(dDye/q(k,1)).gt.abs(maxye)) then

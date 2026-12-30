@@ -204,6 +204,19 @@ subroutine initialize_arrays
   v_M1p(:) = 0.0d0
   v_M1m(:) = 0.0d0
   gam_M1(:) = 1.0d0
+  L_M1(:,:) = 0.0d0
+  hrot_M1(:,:,:) = 0.0d0
+  hphi_M1(:,:) = 0.0d0
+  hphip_M1(:,:) = 0.0d0
+  hphim_M1(:,:) = 0.0d0
+  bQ_M1(:,:,:,:) = 0.0d0
+  gcen_M1(:) = 0.0d0
+  gflux_M1(:,:) = 0.0d0
+  hvis_M1(:,:,:) = 0.0d0
+  dlngam_M1(:) = 0.0d0
+  Aint_M1(:,:) = 0.0d0
+  src_M1(:,:) = 0.0d0
+  torque_M1(:) = 0.0d0
   
   q(:,:) = 0.0d0
   qold(:,:) = 0.0d0

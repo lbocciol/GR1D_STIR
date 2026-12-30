@@ -40,6 +40,7 @@ SOURCES=GR1D_module.F90 \
 	turbulence.F90 \
 	M1/M1_init.F90 \
 	M1/M1_frame.F90 \
+	M1/M1_angmom.F90 \
 	M1/M1_reconstruct.F90 \
 	M1/M1_closure.F90 \
 	M1/M1_explicitterms.F90 \

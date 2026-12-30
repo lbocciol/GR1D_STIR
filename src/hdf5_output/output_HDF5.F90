@@ -385,6 +385,10 @@ subroutine output_all_HDF5(modeflag)
         if (do_rotation) then
            call hdf5_append_scalar("total_angular_momentum", angular_momentum/mass_gf*time_gf/length_gf**2)
            call hdf5_append_scalar("ToverW_edge", ToverW(n1-ghosts1-1))
+           if (M1_carry_j) then
+              call hdf5_append_scalar("neutrino_angular_momentum", J_nu_M1/mass_gf*time_gf/length_gf**2)
+              call hdf5_append_scalar("escaped_angular_momentum", J_escaped_M1/mass_gf*time_gf/length_gf**2)
+           endif
         endif
      endif
 

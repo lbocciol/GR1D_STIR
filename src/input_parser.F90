@@ -271,6 +271,9 @@ subroutine input_parser
         call get_logical_parameter('set_omega',set_omega)
         call get_double_parameter('omega_c',omega_c)
         call get_double_parameter('omega_A',omega_A)
+        ! optional, default 2 (older parameter files do not have it)
+        if (parameter_exists('M1_rotation_level')) &
+             call get_integer_parameter('M1_rotation_level',M1_rotation_level)
         !convert to code units, input should be in cgs
         omega_A = omega_A*length_gf
         omega_c = omega_c/time_gf

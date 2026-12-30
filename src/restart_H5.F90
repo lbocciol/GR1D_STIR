@@ -658,6 +658,39 @@ subroutine restart_output_h5
         cerror = cerror + error
      endif
 
+     ! angular momentum of the neutrinos (M1_angmom.F90)
+     if (M1_carry_j) then
+        dims2(1) = n1
+        dims2(2) = number_species
+        call h5screate_simple_f(2, dims2, dspace_id, error)
+        call h5dcreate_f(file_id, "L_M1", H5T_NATIVE_DOUBLE, dspace_id, dset_id, error)
+        call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, L_M1, dims2, error)
+        call h5dclose_f(dset_id, error)
+        call h5sclose_f(dspace_id, error)
+        cerror = cerror + error
+        dims1(1) = n1
+        call h5screate_simple_f(1, dims1, dspace_id, error)
+        call h5dcreate_f(file_id, "dlngam_M1", H5T_NATIVE_DOUBLE, dspace_id, dset_id, error)
+        call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, dlngam_M1, dims1, error)
+        call h5dclose_f(dset_id, error)
+        call h5sclose_f(dspace_id, error)
+        cerror = cerror + error
+        dims4(4) = 2
+        call h5screate_simple_f(4, dims4, dspace_id, error)
+        call h5dcreate_f(file_id, "bQ_M1", H5T_NATIVE_DOUBLE, dspace_id, dset_id, error)
+        call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, bQ_M1, dims4, error)
+        call h5dclose_f(dset_id, error)
+        call h5sclose_f(dspace_id, error)
+        cerror = cerror + error
+        dims1(1) = 1
+        call h5screate_simple_f(1, dims1, dspace_id, error)
+        call h5dcreate_f(file_id, "J_escaped_M1", H5T_NATIVE_DOUBLE, dspace_id, dset_id, error)
+        call h5dwrite_f(dset_id, H5T_NATIVE_DOUBLE, J_escaped_M1, dims1, error)
+        call h5dclose_f(dset_id, error)
+        call h5sclose_f(dspace_id, error)
+        cerror = cerror + error
+     endif
+
      dims4(4) = number_eas
      call h5screate_simple_f(rank, dims4, dspace_id, error)
      call h5dcreate_f(file_id, "eas", H5T_NATIVE_DOUBLE, dspace_id,&
@@ -725,7 +758,7 @@ subroutine restart_init_h5
   integer :: tint, dtint, tdumpint, tmsint
   real*8 :: ttemp
 
-  logical :: dtred_exists, new_frame
+  logical :: dtred_exists, new_frame, have_L, have_bQ
   integer :: dtred_class, k
   integer(HID_T) :: dtred_type
   integer(8), parameter :: low32 = int(z'FFFFFFFF',8)
@@ -1202,6 +1235,34 @@ subroutine restart_init_h5
 
      new_frame = .true.
      if (do_rotation.and.GR) call h5lexists_f(file_id,"M1_rotating_frame",new_frame,error)
+     have_L = .false.
+     if (M1_carry_j) call h5lexists_f(file_id,"L_M1",have_L,error)
+     if (have_L) then
+        dims2(1) = n1
+        dims2(2) = number_species
+        call h5dopen_f(file_id, "L_M1", dset_id, error)
+        call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, L_M1, dims2, error)
+        call h5dclose_f(dset_id, error)
+        cerror = cerror + error
+        dims1(1) = n1
+        call h5dopen_f(file_id, "dlngam_M1", dset_id, error)
+        call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, dlngam_M1, dims1, error)
+        call h5dclose_f(dset_id, error)
+        cerror = cerror + error
+        call h5lexists_f(file_id,"bQ_M1",have_bQ,error)
+        if (have_bQ) then
+           dims4(4) = 2
+           call h5dopen_f(file_id, "bQ_M1", dset_id, error)
+           call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, bQ_M1, dims4, error)
+           call h5dclose_f(dset_id, error)
+           cerror = cerror + error
+        endif
+        dims1(1) = 1
+        call h5dopen_f(file_id, "J_escaped_M1", dset_id, error)
+        call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, J_escaped_M1, dims1, error)
+        call h5dclose_f(dset_id, error)
+        cerror = cerror + error
+     endif
 
      dims4(4) = number_eas
      call h5dopen_f(file_id, "eas", dset_id, error)
@@ -1222,6 +1283,10 @@ subroutine restart_init_h5
   if (do_M1) then
      call M1_frame(.false.)
      if (.not.new_frame) call M1_convert_old_restart
+     if (M1_carry_j.and..not.have_L) then
+        call M1_angmom_corotate
+        write(*,*) "Restart: file without angular momentum of the neutrinos, start with that of the gas (see M1_angmom.F90)"
+     endif
   endif
 
 end subroutine restart_init_h5

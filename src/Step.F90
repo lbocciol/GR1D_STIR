@@ -433,6 +433,9 @@ subroutine Step(dts)
     !0. update closure variables
     call M1_closure
 
+    !shift of the energies with rotation
+    call M1_rotation_shift
+
     !1. get explicit fluxes at time t^(n)
     call M1_explicitterms(dts,implicit_factor)
 
@@ -459,6 +462,10 @@ subroutine Step(dts)
 
     !inelastic neutrino-nucleon scattering, operator split
     if (do_kompaneets) call M1_Kompaneets(dts)
+
+    !angular momentum of the neutrinos and torque on rotating gas
+    call M1_angmom(dts)
+    dlngam_M1 = 0.0d0
 
     !3. update matter conservatively
     if (do_hydro.or.(M1_testcase_number.eq.1.and.time.gt.0.0012d0)) then

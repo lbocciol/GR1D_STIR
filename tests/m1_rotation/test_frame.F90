@@ -34,6 +34,11 @@ program test_frame
   allocate(energy_nu(nz),mom_nu(nz),press_nu(nz),ynu(nz))
   allocate(W_M1(nz),W_M1p(nz),W_M1m(nz),v_M1(nz),v_M1p(nz),v_M1m(nz),gam_M1(nz))
   call init_W()
+  allocate(L_M1(nz,ns),gflux_M1(nz,ns),gcen_M1(nz),dlngam_M1(nz),hvis_M1(nz,ns,ng),hrot_M1(nz,ns,ng))
+  allocate(Aint_M1(nz,ns),src_M1(nz,ns),torque_M1(nz),bQ_M1(nz,ns,ng,2))
+  L_M1 = 0.0d0; gflux_M1 = 0.0d0; gcen_M1 = 0.0d0; dlngam_M1 = 0.0d0; hvis_M1 = 0.0d0; hrot_M1 = 0.0d0; Aint_M1 = 0.0d0
+  src_M1 = 0.0d0; torque_M1 = 0.0d0; bQ_M1 = 0.0d0
+  allocate(alpp(nz),Xp(nz),x1i(nz+1),volume(nz),vphi(nz))
   B_M1 = 0.0d0; C_M1 = 0.0d0; D_M1 = 0.0d0; ies_sourceterm = 0.0d0; epannihil_sourceterm = 0.0d0
   ! no gravity and no geometry: only the interactions
   do k=1,nz; x1(k) = 1.0d30*k; enddo
@@ -87,10 +92,10 @@ program test_frame
         ! four-force on the rotating observer's moments, from what the matter got
         err(7) = max(err(7),abs(-M1_matter_source(k,3)/2.0d0*rel-Gobs(0))/1.0d-6,abs(P*rel-Gobs(1))/1.0d-6)
         ! radial momentum is the same in the lab
-        err(8) = max(err(8),abs(P*rel-Gl(1))/1.0d-6)
+        err(8) = worse(err(8),abs(P*rel-Gl(1))/1.0d-6)
         ! leptons: per coordinate volume alp s dt, and gam E/eps of the neutrinos must gain the same
         nl = -M1_matter_source(k,4)/(1.0d0+0.5d0)
-        err(9) = max(err(9),abs(nl*rel-src)/1.0d-6)
+        err(9) = worse(err(9),abs(nl*rel-src)/1.0d-6)
      enddo
   enddo
 
@@ -150,6 +155,7 @@ program test_frame
   call check("old restart: |F| < X E",conv(2)-1.0d0,1.0d0)
   call check("old restart: v_prev",conv(3),1.0d-14)
   call check("old restart: energy for the metric, all species",conv(4),1.0d-13)
+  call angmom_checks()
   do_rotation = .false.
   call M1_frame(.false.)
   if (any(W_M1.ne.W).or.any(v_M1.ne.v).or.any(gam_M1.ne.1.0d0)) then
@@ -161,6 +167,56 @@ program test_frame
   write(*,*) "all checks passed"
 
 contains
+  subroutine angmom_checks()
+    ! M1_angmom against exact boosts. vphi in the hydro is that at the equator, its average over the sphere has 2/3
+    real*8 :: e(4),eq,src
+    integer :: c
+    ghosts1 = 1; M1_carry_j = .true.; e = 0.0d0; Aint_M1 = 0.0d0; volume = 1.0d0; alpp = alp; Xp = X
+    do k=1,nz
+       x1(k) = 10.0d0+1.0d-3*k; x1i(k) = x1(k)-0.5d-3
+       W(k) = ga(k)*Wr(k); v(k) = v_M1(k)/ga(k)
+    enddo
+    x1i(nz+1) = x1i(nz)+1.0d-3
+    call M1_frame(.false.)
+    do k=1,nz
+       vphi(k) = 0.3d0
+       q_M1(k,1,:,1) = 1.0d0; q_M1(k,1,:,3) = X(k)**2/3.0d0
+       q_M1(k,1,:,2) = 0.6d0*X(k)                ! F/E > 1/2: no transport by shear
+    enddo
+    q_M1_old = q_M1; energy_nu = 0.0d0
+    do c=1,4       ! 1 emission without opacity, 2 opaque: j of the gas, 3 opaque at rest with the gas: no torque, 4 transparent: L stays
+       eas = 0.0d0; src_M1 = 0.0d0; L_M1 = 0.0d0; bQ_M1 = 0.0d0; q_M1 = q_M1_old
+       if (c.eq.1) src_M1 = -1.0d-3
+       if (c.eq.2) eas(:,:,:,3) = 1.0d12
+       if (c.eq.3) then
+          eas(:,:,:,3) = 1.0d3
+          call M1_angmom_corotate
+       endif
+       if (c.eq.4) L_M1 = 0.7d0
+       call M1_angmom(1.0d-3)
+       do k=2,nz-1
+          eq = X(k)*gam_M1(k)**2*0.3d0*x1(k)*2.0d0*(4.0d0/3.0d0)
+          if (c.eq.1) then
+             ! lab four-force along phi of an isotropic source: gam vphi f^t, times r
+             src = gam_M1(k)*0.3d0*x1(k)*(-1.0d-3)
+             e(1) = worse(e(1),abs(torque_M1(k)/src-1.0d0))
+          endif
+          if (c.eq.2) e(2) = worse(e(2),abs(L_M1(k,1)/eq-1.0d0))
+          if (c.eq.3) e(3) = worse(e(3),abs(torque_M1(k))*1.0d-3/eq)
+          if (c.eq.4) e(4) = worse(e(4),abs(L_M1(k,1)-0.7d0))
+       enddo
+    enddo
+    call check("torque of emission: gam vphi r f^t",e(1),1.0d-12)
+    call check("opaque: neutrinos rotate with the gas",e(2),1.0d-8)
+    call check("neutrinos that rotate with the gas: no torque",e(3),1.0d-12)
+    call check("transparent: angular momentum stays",e(4),1.0d-14)
+    ghosts1 = 0; M1_carry_j = .false.
+  end subroutine angmom_checks
+  real*8 function worse(a,b)                 ! max that keeps NaN
+    real*8, intent(in) :: a,b
+    worse = max(a,b)
+    if (b.ne.b) worse = 1.0d99
+  end function worse
   subroutine init_W()
     integer :: s
     integer, allocatable :: seed(:)

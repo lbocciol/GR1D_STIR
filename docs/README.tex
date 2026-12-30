@@ -224,6 +224,7 @@ velocity profile is available through the following formula,
 \end{equation}
 $\Omega_c$ and $A$ are set in the parameter file.  In addition to
 this, $\Omega$ can be read in from the initial stellar profile.
+Rotation in the neutrino transport is described in {\it docs/M1\_rotation.pdf}.
 
 \section{Neutrino Transport}
 
@@ -369,6 +370,7 @@ description.
 \item{{\tt set\_omega}: integer, \code{0}: use rotation from {\it .short} file, \code{1}: analytically set omega through Eq.~\ref{eq:omega}}
 \item{{\tt omega\_c}: real, central value of omega in Eq.~\ref{eq:omega}}
 \item{{\tt omega\_A}: real, radial factor in Eq.~\ref{eq:omega}}
+\item{{\tt M1\_rotation\_level}: integer, optional, default 2. Treatment of rotation in M1. \code{1}: moments in the frame that rotates with the gas, \code{2}: in addition, neutrinos carry angular momentum and their energies shift with rotation. See {\it docs/M1\_rotation.pdf}}
 \end{itemize}
 \item{{\bf Test problems}}
 \begin{itemize}

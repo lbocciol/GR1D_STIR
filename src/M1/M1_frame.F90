@@ -9,9 +9,9 @@
 ! The observer's clock is slow by gam: a zone advances by dt/gam (flux, energy coupling and interactions). Conserved per
 ! coordinate volume are gam E and gam F. The gas gets leptons and radial momentum of the full dt, energy over gam:
 ! at fixed angular momentum this is the exact heat in its rest frame.
-! energy_nu, mom_nu and press_nu for the metric are the plain sums, without the rotational energy of the neutrinos: the gas
-! keeps their angular momentum, it loses exactly the change of E, so with E the total energy is conserved.
-! Not included: angular momentum of the neutrinos, Doppler shift by the change of gam with radius.
+! energy_nu, mom_nu and press_nu for the metric are the plain sums: without M1_angmom.F90 the gas keeps the angular momentum of the
+! neutrinos and loses exactly the change of E, so with E the total energy is conserved. M1_angmom adds their rotational energy.
+! Angular momentum of the neutrinos and the shift of their energies with rotation: M1_angmom.F90.
 ! Without rotation: W_M1 = W, v_M1 = v, gam_M1 = 1.
 
 subroutine M1_frame(keep_number)
@@ -38,6 +38,14 @@ subroutine M1_frame(keep_number)
         do iz=1,n1
            q_M1(iz,:,:,1:2) = q_M1(iz,:,:,1:2)*(gam_old(iz)/gam_M1(iz))
         enddo
+        if (M1_carry_j) then
+           ! the volume at rest grows with gam along the rotation: the neutrinos do the work Pphi dln(gam). The shift between
+           ! groups follows in M1_explicitterms
+           do iz=ghosts1+1,M1_imaxradii
+              q_M1(iz,:,:,1) = q_M1(iz,:,:,1)*(1.0d0-0.5d0*(1.0d0-q_M1(iz,:,:,3)/X(iz)**2)*log(gam_M1(iz)/gam_old(iz)))
+              dlngam_M1(iz) = dlngam_M1(iz)+log(gam_M1(iz)/gam_old(iz))
+           enddo
+        endif
      endif
   else
      W_M1 = W

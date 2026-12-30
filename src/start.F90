@@ -59,6 +59,10 @@ subroutine start
 
   !this time to set all variables requested values
   call input_parser
+
+  ! initialize_vars resets the switches: only after the last reading of the parameters
+  M1_carry_j = do_rotation.and.GR.and.do_M1.and.M1_rotation_level.ge.2
+  if (M1_carry_j) write(*,*) "M1 with rotation: neutrinos carry angular momentum, energies shift (M1_rotation_level = 2)"
   write(*,*) "Your job name: ", trim(adjustl(jobname))
   write(*,*) "Using ", radial_zones, " radial zones and ", ghosts1, " ghosts zones"
   write(*,*) "Using ",trim(adjustl(reconstruction_method))," reconstruction"
