@@ -416,6 +416,8 @@ subroutine Step(dts)
 
     implicit_factor = 1.0d0
 
+    !W and v for the moments, differs from the hydro with rotation
+    call M1_frame(.true.)
     q_M1_old = q_M1
     qold = q
        
@@ -468,6 +470,7 @@ subroutine Step(dts)
 
     !code for backward euler explicit flux fix
     if (M1_do_backwardfix.eq.1) then
+       call M1_frame(.true.)
        !reconstruct energy and flux in space and energy
        call M1_reconstruct
 

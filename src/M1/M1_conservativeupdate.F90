@@ -52,10 +52,10 @@ subroutine M1_conservativeupdate(dts)
      !convert this to number from energy, note since we evolve E, not
      !\sqrt{\gamma}E when determining the change in DYe we need to 
      dDye =  4.0d0*pi*dts*M1_matter_source(k,4)*oneX*(amu_cgs*mass_gf) ! \alp S^\alp u_\alp * X * 4*pi*dts
-     dtau =  4.0d0*pi*dts*M1_matter_source(k,3) !-\alpha^2S^t * 4*pi*dts
+     dtau =  4.0d0*pi*dts*M1_matter_source(k,3)/gam_M1(k) !-\alpha^2S^t * 4*pi*dts, see M1_frame for gam_M1
      dSr = 4.0d0*pi*dts*M1_matter_source(k,2) ! -\alpha X S^r * 4*pi*dts
 
-     depsdt(k) = M1_matter_source(k,3)/rho(k)*4.0d0*pi/eps_gf*time_gf
+     depsdt(k) = M1_matter_source(k,3)/gam_M1(k)/rho(k)*4.0d0*pi/eps_gf*time_gf
      dyedt(k) = M1_matter_source(k,4)*4.0d0*pi*X(k)/q(k,1)*(amu_cgs*mass_gf)*time_gf
 
      if ((dtau.gt.0.0d0).and.(entropy(k).gt.6.0d0).and.passfluxtest) then

@@ -251,6 +251,8 @@ module GR1D_module
   ! romero's velocity
   real*8,allocatable,save :: v(:),vm(:),vp(:)
   real*8,allocatable,save :: v_prev(:)
+  ! W and v of the frame of the M1 moments, see M1/M1_frame.F90. Without rotation W, v and 1
+  real*8,allocatable,save :: W_M1(:),W_M1p(:),W_M1m(:),v_M1(:),v_M1p(:),v_M1m(:),gam_M1(:)
   real*8,allocatable,save :: vphi(:),vphim(:),vphip(:)
   ! added for turbulence
   real*8,allocatable,save :: v_turbp(:),v_turbm(:)

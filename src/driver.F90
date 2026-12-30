@@ -234,7 +234,8 @@ subroutine postStep_analysis
   time = time+dt/time_gf
   time_c = time_c + dt/time_gf*alp(ghosts1+1)
   if (GR) then
-     v_prev = v
+     call M1_frame(.true.)
+     v_prev = v_M1
   else
      v_prev = v1
   endif

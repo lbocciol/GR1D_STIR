@@ -75,10 +75,10 @@ subroutine M1_closure
 
      if (v_order.eq.-1) then
         if (GR) then
-           W2 = W(k)**2
-           oneW = W(k)
-           v2 = v(k)**2
-           onev = v(k)    
+           W2 = W_M1(k)**2
+           oneW = W_M1(k)
+           v2 = v_M1(k)**2
+           onev = v_M1(k)
         else
            if (v1(k).gt.0.5d0) stop "very relativistic and your are assume newtonian in tranport"
            W2 = 1.0d0/(1.0d0-v1(k)**2)

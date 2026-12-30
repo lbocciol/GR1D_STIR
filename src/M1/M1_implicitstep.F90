@@ -8,7 +8,7 @@
 !implicit electron scattering, pair-processes of energy coupling is
 !turned on, it is done here.
 
-subroutine M1_implicitstep(dts,implicit_factor)
+subroutine M1_implicitstep(dts_lab,implicit_factor)
 
   use timers
   use GR1D_module
@@ -17,7 +17,9 @@ subroutine M1_implicitstep(dts,implicit_factor)
        nulibtable_logenergies,nulibtable_logetop
   implicit none
   
-  real*8 :: dts,implicit_factor
+  real*8 :: dts_lab,implicit_factor
+  real*8 :: dts                 !time step of a zone, dts_lab/gam_M1
+  real*8 :: W2m,v2m,onevm       !W^2, v^2 and v of the gas mass current in the metric terms, with rotation not W2, v2, onev
   
   real*8 :: Sr,Stnalpha,Stnum,Stzone,Srzone,oneM1en,oneM1flux,oneeddy
   integer :: sign_one
@@ -152,22 +154,24 @@ subroutine M1_implicitstep(dts,implicit_factor)
   !$OMP kRout0,kRout1,kRin0,kRin1,vt_RF,vt_dE,vt_dEp,vt_dF,vt_dFp,vnpJp,vpre,vA,vB, &
   !$OMP vCE,vDE,vCF,vDF,vLt1,vLt2,vLE1,vLE2,vLF1,vLF2,vnmJ,vJj,vdJdEj,vdJdFj, &
   !$OMP vHd1,vHd2,vdHE1,vdHE2,vdHF1,vdHF2,ia,ia_ro,unc_det,unc_r1,unc_r2, &
-  !$OMP mn_use,mn_have_lu,mn_refresh,mn_force,mn_frozen,mn_piv,mn_lu,mn_inv,mn_upd,mn_prevupd) &
+  !$OMP mn_use,mn_have_lu,mn_refresh,mn_force,mn_frozen,mn_piv,mn_lu,mn_inv,mn_upd,mn_prevupd, &
+  !$OMP dts,W2m,v2m,onevm) &
   !$OMP SCHEDULE(dynamic,2)
   do k=ghosts1+1,M1_imaxradii
+     dts = dts_lab/gam_M1(k)
      do i=1,number_species_to_evolve
         
         if (GR) then
            if (k.eq.ghosts1+1) then
-              div_v(k) = v(k)/x1(k)
+              div_v(k) = v_M1(k)/x1(k)
            else
-              div_v(k) = (v(k+1)-v(k-1))/(x1(k+1)-x1(k-1))
+              div_v(k) = (v_M1(k+1)-v_M1(k-1))/(x1(k+1)-x1(k-1))
            endif
            
            if (nt.eq.0) then
               dvdt(k) = 0.0d0
            else
-              dvdt(k) = (v(k)-v_prev(k))/dts
+              dvdt(k) = (v_M1(k)-v_prev(k))/dts
            endif
         else
            if (k.eq.ghosts1+1) then
@@ -238,10 +242,10 @@ subroutine M1_implicitstep(dts,implicit_factor)
 
         if (v_order.eq.-1) then
            if (GR) then
-              W2 = W(k)**2
-              oneW = W(k)
-              v2 = v(k)**2
-              onev = v(k)
+              W2 = W_M1(k)**2
+              oneW = W_M1(k)
+              v2 = v_M1(k)**2
+              onev = v_M1(k)
            else
               W2 = 1.0d0/(1.0d0-v1(k)**2)
               oneW = sqrt(W2)
@@ -257,6 +261,14 @@ subroutine M1_implicitstep(dts,implicit_factor)
            dvdt(k) = 0.0d0
         else
            stop "add in v_order"
+        endif
+        W2m = W2
+        v2m = v2
+        onevm = onev
+        if (do_rotation.and.GR.and.v_order.eq.-1) then
+           W2m = W(k)**2
+           v2m = v(k)**2
+           onevm = v(k)*gam_M1(k) !from the time derivative of the metric, d/dt = gam d/dt'
         endif
         
         invr = 1.0d0/x1(k)
@@ -292,8 +304,8 @@ subroutine M1_implicitstep(dts,implicit_factor)
                 eas(k,i,j,2)*oneW+eddy(j)*eas(k,i,j,2)*oneW*v2*invX2 - &
                 (eas(k,i,j,2)+eas(k,i,j,3))*v2*oneW*(1.0d0+eddy(j)*invX2))
            if (GR) then
-              sourceG(j,1) = 1.0d0 - implicit_factor*dts*onealp*W2*( &
-                   4.0d0*pi*x1(k)*rho(k)*h*onev*oneX*(1.0d0+eddy(j)*invX2))
+              sourceG(j,1) = 1.0d0 - implicit_factor*dts*onealp*W2m*( &
+                   4.0d0*pi*x1(k)*rho(k)*h*onevm*oneX*(1.0d0+eddy(j)*invX2))
            else
               sourceG(j,1) = 1.0d0
            endif
@@ -313,8 +325,8 @@ subroutine M1_implicitstep(dts,implicit_factor)
                 (eas(k,i,j,2)+eas(k,i,j,3))*oneW*onev*(1.0d0+v2)*invX + &
                 2.0d0*eas(k,i,j,2)*oneW*onev*invX)
            if (GR) then
-              sourceG(j,2) = implicit_factor*dts*onealp*W2* &
-                   4.0d0*pi*x1(k)*rho(k)*h*(1.0d0+v2)
+              sourceG(j,2) = implicit_factor*dts*onealp*W2m* &
+                   4.0d0*pi*x1(k)*rho(k)*h*(1.0d0+v2m)
            else
               if (do_effectivepotential) then
                  sourceG(j,2) =  implicit_factor*dts*onealp*dphidr(k)
@@ -330,7 +342,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
                 W2*oneW*(1.0d0+v2) + onealp*eas(k,i,j,2)*oneW)
            if (GR) then
               sourceG(j+number_groups,2) = 1.0d0 - implicit_factor*dts* &
-                   X(k)*4.0d0*pi*x1(k)*onealp*rho(k)*h*W(k)**2*onev
+                   X(k)*4.0d0*pi*x1(k)*onealp*rho(k)*h*W(k)**2*onevm
            else
               sourceG(j+number_groups,2) = 1.0d0
            endif
@@ -356,7 +368,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
            if (GR) then
               sourceG(j+number_groups,1) = implicit_factor*dts*onealp*( &
                    X2*(mgrav(k)*invr2 + 4.0d0*pi*x1(k)* &
-                   (press(k)+rho(k)*h*W2*v2)) - &
+                   (press(k)+rho(k)*h*W2m*v2m)) - &
                    (eddyff(j)+eddytt(j))*invr)
            else
               if (do_effectivepotential) then
@@ -834,7 +846,7 @@ subroutine M1_implicitstep(dts,implicit_factor)
               !Mueller's method:
               if (GR) then
                  dmdr = 4.0d0*pi*x1(k)**2*(rho(k)*h*W(k)**2-press(k))
-                 dmdt = -4.0d0*pi*x1(k)**2*alp(k)*rho(k)*h*W(k)**2*v(k)*invX
+                 dmdt = -4.0d0*pi*x1(k)**2*alp(k)*rho(k)*h*W(k)**2*v(k)*invX*gam_M1(k)
                  dXdr = X2*oneX*(dmdr*invr-mgrav(k)*invr2)
                  dXdt = X2*oneX*dmdt*invr
                  Kdownrr = -oneX*dXdt*invalp

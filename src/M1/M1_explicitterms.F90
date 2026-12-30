@@ -14,6 +14,7 @@ subroutine M1_explicitterms(dts,implicit_factor)
 
   !inputs:
   real*8 :: dts !time step
+  real*8 :: dtz !time step of a zone, dts/gam_M1
   real*8 :: implicit_factor !time step
 
   !local, spatial
@@ -148,7 +149,7 @@ subroutine M1_explicitterms(dts,implicit_factor)
            kappa_inter = sqrt((eas(k,i,j,2)+eas(k,i,j,3))*(eas(k+1,i,j,2)+eas(k+1,i,j,3)))
            if (v_order.eq.-1) then
               if (GR) then
-                 ipeclet_mean = 1.0d0/(Wm(k+1)**3*(1.0d0+vm(k+1))*Xm(k+1)**2* &
+                 ipeclet_mean = 1.0d0/(W_M1m(k+1)**3*(1.0d0+v_M1m(k+1))*Xm(k+1)**2* &
                       (kappa_inter)*(x1(k+1)-x1(k))) 
               else
                  ipeclet_mean = 1.0d0/(oneWm**3*(1.0d0+v1m(k+1))* &
@@ -191,11 +192,11 @@ subroutine M1_explicitterms(dts,implicit_factor)
            !thick limit:
            if (v_order.eq.-1) then
               if (GR) then
-                 p = alpm(k+1)*vm(k+1)*Xm(k+1)
-                 discrim = alpm(k+1)**2*Xm(k+1)**2*(2.0d0*Wm(k+1)**2+1.0d0)-2.0d0*Wm(k+1)**2*p*p
+                 p = alpm(k+1)*v_M1m(k+1)*Xm(k+1)
+                 discrim = alpm(k+1)**2*Xm(k+1)**2*(2.0d0*W_M1m(k+1)**2+1.0d0)-2.0d0*W_M1m(k+1)**2*p*p
                  sqrtdiscrim = sqrt(discrim)
-                 l_min_thick(1) = min((2.0d0*Wm(k+1)**2*p - sqrtdiscrim)/(2.0d0*Wm(k+1)**2+1.0d0),p)
-                 l_max_thick(1) = max((2.0d0*Wm(k+1)**2*p + sqrtdiscrim)/(2.0d0*Wm(k+1)**2+1.0d0),p)
+                 l_min_thick(1) = min((2.0d0*W_M1m(k+1)**2*p - sqrtdiscrim)/(2.0d0*W_M1m(k+1)**2+1.0d0),p)
+                 l_max_thick(1) = max((2.0d0*W_M1m(k+1)**2*p + sqrtdiscrim)/(2.0d0*W_M1m(k+1)**2+1.0d0),p)
               else
                  if (do_effectivepotential) then
                     p = alpm(k+1)*v1m(k+1)
@@ -254,11 +255,11 @@ subroutine M1_explicitterms(dts,implicit_factor)
            !thick limit:
            if (v_order.eq.-1) then
               if (GR) then
-                 p = alpp(k)*vp(k)*Xp(k)
-                 discrim = alpp(k)**2*Xp(k)**2*(2.0d0*Wp(k)**2+1.0d0)-2.0d0*Wp(k)**2*p*p
+                 p = alpp(k)*v_M1p(k)*Xp(k)
+                 discrim = alpp(k)**2*Xp(k)**2*(2.0d0*W_M1p(k)**2+1.0d0)-2.0d0*W_M1p(k)**2*p*p
                  sqrtdiscrim = sqrt(discrim)
-                 l_min_thick(2) = min((2.0d0*Wp(k)**2*p - sqrtdiscrim)/(2.0d0*Wp(k)**2+1.0d0),p)
-                 l_max_thick(2) = max((2.0d0*Wp(k)**2*p + sqrtdiscrim)/(2.0d0*Wp(k)**2+1.0d0),p)
+                 l_min_thick(2) = min((2.0d0*W_M1p(k)**2*p - sqrtdiscrim)/(2.0d0*W_M1p(k)**2+1.0d0),p)
+                 l_max_thick(2) = max((2.0d0*W_M1p(k)**2*p + sqrtdiscrim)/(2.0d0*W_M1p(k)**2+1.0d0),p)
               else
                  if (do_effectivepotential) then
                     p = alpp(k)*v1p(k)
@@ -325,22 +326,22 @@ subroutine M1_explicitterms(dts,implicit_factor)
 !                      M1eddy_space(k)/X(k)**2)-2.0d0*M1flux_space(k)*v(k)/X(k))
 
                  !shibata's approximation to above, probably should use above.
-                 Jk = 3.0d0/(2.0d0*W(k)**2+1.0d0)*((2.0d0*W(k)**2-1.0d0)*M1en_space(k) - &
-                      2.0d0*W(k)**2*v(k)/X(k)*M1flux_space(k))
-                 Jkplus1 = 3.0d0/(2.0d0*W(k+1)**2+1.0d0)*((2.0d0*W(k+1)**2-1.0d0)*M1en_space(k+1) - &
-                      2.0d0*W(k+1)**2*v(k+1)/X(k+1)*M1flux_space(k+1))
+                 Jk = 3.0d0/(2.0d0*W_M1(k)**2+1.0d0)*((2.0d0*W_M1(k)**2-1.0d0)*M1en_space(k) - &
+                      2.0d0*W_M1(k)**2*v_M1(k)/X(k)*M1flux_space(k))
+                 Jkplus1 = 3.0d0/(2.0d0*W_M1(k+1)**2+1.0d0)*((2.0d0*W_M1(k+1)**2-1.0d0)*M1en_space(k+1) - &
+                      2.0d0*W_M1(k+1)**2*v_M1(k+1)/X(k+1)*M1flux_space(k+1))
 
                  if (a_asym.eq.1.0d0) then
                     diffusive_flux = 0.0d0
                  else
-                    diffusive_flux = -W(k)/(3.0d0*kappa_inter*X(k)**2)*(Jkplus1-Jk)/(x1(k+1)-x1(k))
+                    diffusive_flux = -W_M1(k)/(3.0d0*kappa_inter*X(k)**2)*(Jkplus1-Jk)/(x1(k+1)-x1(k))
                  endif
                  
-                 if (vp(k)*vm(k+1).gt.0.0d0) then
-                    if (vp(k).lt.0.0d0) then
-                       advected_energy = 4.0d0*Wm(k+1)**2*vm(k+1)*Xm(k+1)*Jkplus1*onethird
+                 if (v_M1p(k)*v_M1m(k+1).gt.0.0d0) then
+                    if (v_M1p(k).lt.0.0d0) then
+                       advected_energy = 4.0d0*W_M1m(k+1)**2*v_M1m(k+1)*Xm(k+1)*Jkplus1*onethird
                     else
-                       advected_energy = 4.0d0*Wp(k)**2*vp(k)*Xp(k)*Jk*onethird
+                       advected_energy = 4.0d0*W_M1p(k)**2*v_M1p(k)*Xp(k)*Jk*onethird
                     endif
                  else
                     advected_energy = 0.0d0
@@ -477,8 +478,8 @@ subroutine M1_explicitterms(dts,implicit_factor)
               endif
            endif
 
-           flux_M1(k,i,j,1) = dts*implicit_factor*M1flux_diff(k,1)
-           flux_M1(k,i,j,2) = dts*implicit_factor*M1flux_diff(k,2)
+           flux_M1(k,i,j,1) = dts/gam_M1(k)*implicit_factor*M1flux_diff(k,1)
+           flux_M1(k,i,j,2) = dts/gam_M1(k)*implicit_factor*M1flux_diff(k,2)
 
         enddo
      enddo
@@ -500,13 +501,14 @@ subroutine M1_explicitterms(dts,implicit_factor)
      !$OMP velocity_coeffs,i,M1en_energy,M1en_energy_fluid,M1flux_energy,M1eddy_energy, &
      !$OMP M1pff_energy,M1qrrr_energy,M1qffr_energy,j,littlefactors,velocity,M1flux_energy_interface, &
      !$OMP logdistro,loginterface_distroj,interface_distroj,xi,temp_term,FL,FR,ep,M1flux_diff_energy, &
-     !$OMP em,de,enext,h)
+     !$OMP em,de,enext,h,dtz)
      do k=ghosts1+1,M1_imaxradii
+        dtz = dts/gam_M1(k)
         if (GR) then
            if (k.eq.ghosts1+1) then
-              div_v(k) = v(k)/x1(k)
+              div_v(k) = v_M1(k)/x1(k)
            else
-              div_v(k) = (v(k+1)-v(k-1))/(x1(k+1)-x1(k-1))
+              div_v(k) = (v_M1(k+1)-v_M1(k-1))/(x1(k+1)-x1(k-1))
            endif
         else
            if (k.eq.ghosts1+1) then
@@ -519,19 +521,19 @@ subroutine M1_explicitterms(dts,implicit_factor)
            dvdt(k) = 0.0d0
         else
            if (GR) then
-              dvdt(k) = (v(k)-v_prev(k))/dts
+              dvdt(k) = (v_M1(k)-v_prev(k))/dtz
            else
-              dvdt(k) = (v1(k)-v_prev(k))/dts
+              dvdt(k) = (v1(k)-v_prev(k))/dtz
            endif
 
         endif
 
         if (v_order.eq.-1) then
            if (GR) then
-              W2 = W(k)**2
-              v2 = v(k)**2
-              oneW = W(k)
-              onev = v(k)
+              W2 = W_M1(k)**2
+              v2 = v_M1(k)**2
+              oneW = W_M1(k)
+              onev = v_M1(k)
            else
               W2 = 1.0d0/(1.0d0-v1(k)**2)
               v2 = v1(k)**2
@@ -554,7 +556,7 @@ subroutine M1_explicitterms(dts,implicit_factor)
            !regardless of v_order.
            h = (1.0d0+eps(k)+press(k)/rho(k))
            dmdr = 4.0d0*pi*x1(k)**2*(rho(k)*h*W(k)**2-press(k)) 
-           dmdt = -4.0d0*pi*x1(k)**2*alp(k)*rho(k)*h*W(k)**2*v(k)/X(k)
+           dmdt = -4.0d0*pi*x1(k)**2*alp(k)*rho(k)*h*W(k)**2*v(k)/X(k)*gam_M1(k)
            dXdr = X(k)**3*(dmdr/x1(k)-mgrav(k)/x1(k)**2)
            dXdt = X(k)**3*dmdt/x1(k)
            Kdownrr = -X(k)*dXdt/alp(k)
@@ -766,8 +768,8 @@ subroutine M1_explicitterms(dts,implicit_factor)
            enddo
 
            !set cell fluxes, add to existing value
-           flux_M1_energy(k,i,:,1) = dts*implicit_factor*M1flux_diff_energy(:,1)
-           flux_M1_energy(k,i,:,2) = dts*implicit_factor*M1flux_diff_energy(:,2)
+           flux_M1_energy(k,i,:,1) = dtz*implicit_factor*M1flux_diff_energy(:,1)
+           flux_M1_energy(k,i,:,2) = dtz*implicit_factor*M1flux_diff_energy(:,2)
         enddo
      enddo
      !$OMP END PARALLEL DO! end do
@@ -791,8 +793,9 @@ subroutine M1_explicitterms(dts,implicit_factor)
      !$OMP xRout0,xRout1,xRin0,xRin1,xe_dense,xe_dfac,xe_pE,xe_pF,xe_npJ, &
      !$OMP xe_a1,xe_c11,xe_c12,xe_b3,xe_d31,xe_d32,xe_b4,xe_d41,xe_d42, &
      !$OMP xe_a5,xe_c51,xe_c52,xe_b7,xe_d71,xe_d72,xe_b8,xe_d81,xe_d82, &
-     !$OMP xe_t1,xe_t2,xe_t3,xe_t4,xe_t5,xe_t6,xe_t7,xe_t8)
+     !$OMP xe_t1,xe_t2,xe_t3,xe_t4,xe_t5,xe_t6,xe_t7,xe_t8,dtz)
      do k=ghosts1+1,M1_imaxradii
+        dtz = dts/gam_M1(k)
         do i=1,number_species_to_evolve
 
            if (i.eq.3.and.number_species.eq.3) then
@@ -850,10 +853,10 @@ subroutine M1_explicitterms(dts,implicit_factor)
 
            if (v_order.eq.-1) then
               if (GR) then
-                 W2 = W(k)**2
-                 oneW = W(k)
-                 v2 = v(k)**2
-                 onev = v(k)
+                 W2 = W_M1(k)**2
+                 oneW = W_M1(k)
+                 v2 = v_M1(k)**2
+                 onev = v_M1(k)
               else
                  W2 = 1.0d0/(1.0d0-v1(k)**2)
                  oneW = sqrt(W2)
@@ -989,8 +992,8 @@ subroutine M1_explicitterms(dts,implicit_factor)
               xRin1  = xRin1*xe_dfac
               if (minval(xRout0).lt.0.0d0) stop "R0out should not be less than 0"
            endif
-           xe_pE = species_factor*implicit_factor*dts*alp2*4.0d0*pi
-           xe_pF = species_factor*implicit_factor*dts*onealp*X2*4.0d0*pi
+           xe_pE = species_factor*implicit_factor*dtz*alp2*4.0d0*pi
+           xe_pF = species_factor*implicit_factor*dtz*onealp*X2*4.0d0*pi
            do j_prime=1,number_groups
               xe_npJ(j_prime) = M1_moment_to_distro_inverse(j_prime)-local_J(j_prime)
            enddo
@@ -1077,8 +1080,8 @@ subroutine M1_explicitterms(dts,implicit_factor)
               flux_M1_scatter(k,i,j,1) = ies_sourceterms(j)
               flux_M1_scatter(k,i,j,2) = ies_sourceterms(j+number_groups)        
               
-              ies_sourceterm(k,i,j,1) = ies_sourceterms(j)/(implicit_factor*dts*alp2)
-              ies_sourceterm(k,i,j,2) = ies_sourceterms(j+number_groups)/(implicit_factor*dts*onealp*X2)
+              ies_sourceterm(k,i,j,1) = ies_sourceterms(j)/(implicit_factor*dtz*alp2)
+              ies_sourceterm(k,i,j,2) = ies_sourceterms(j+number_groups)/(implicit_factor*dtz*onealp*X2)
 
            enddo
         enddo

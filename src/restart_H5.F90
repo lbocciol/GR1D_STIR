@@ -647,6 +647,17 @@ subroutine restart_output_h5
      call h5sclose_f(dspace_id, error)
      cerror = cerror + error
 
+     ! E and F are those of the observer who rotates with the gas (M1_frame.F90). Older files have no such entry
+     if (do_rotation) then
+        dims1(1) = 1
+        call h5screate_simple_f(1, dims1, dspace_id, error)
+        call h5dcreate_f(file_id, "M1_rotating_frame", H5T_NATIVE_INTEGER, dspace_id, dset_id, error)
+        call h5dwrite_f(dset_id, H5T_NATIVE_INTEGER, 1, dims1, error)
+        call h5dclose_f(dset_id, error)
+        call h5sclose_f(dspace_id, error)
+        cerror = cerror + error
+     endif
+
      dims4(4) = number_eas
      call h5screate_simple_f(rank, dims4, dspace_id, error)
      call h5dcreate_f(file_id, "eas", H5T_NATIVE_DOUBLE, dspace_id,&
@@ -714,7 +725,7 @@ subroutine restart_init_h5
   integer :: tint, dtint, tdumpint, tmsint
   real*8 :: ttemp
 
-  logical :: dtred_exists
+  logical :: dtred_exists, new_frame
   integer :: dtred_class, k
   integer(HID_T) :: dtred_type
   integer(8), parameter :: low32 = int(z'FFFFFFFF',8)
@@ -1189,6 +1200,9 @@ subroutine restart_init_h5
      call h5dclose_f(dset_id,error) 
      cerror = cerror + error
 
+     new_frame = .true.
+     if (do_rotation.and.GR) call h5lexists_f(file_id,"M1_rotating_frame",new_frame,error)
+
      dims4(4) = number_eas
      call h5dopen_f(file_id, "eas", dset_id, error)
      call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, eas, dims4, error)
@@ -1204,5 +1218,10 @@ subroutine restart_init_h5
 
   call h5fclose_f(file_id,error)
   call h5close_f(error)
+
+  if (do_M1) then
+     call M1_frame(.false.)
+     if (.not.new_frame) call M1_convert_old_restart
+  endif
 
 end subroutine restart_init_h5

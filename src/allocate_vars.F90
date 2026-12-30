@@ -44,6 +44,7 @@ subroutine allocate_vars
   allocate(vp(n1))
   allocate(vm(n1))
   allocate(v_prev(n1))
+  allocate(W_M1(n1),W_M1p(n1),W_M1m(n1),v_M1(n1),v_M1p(n1),v_M1m(n1),gam_M1(n1))
 
   allocate(eps(n1))
   allocate(epsp(n1))

@@ -197,6 +197,13 @@ subroutine initialize_arrays
   vp(:) = 0.0d0
   vm(:) = 0.0d0
   v_prev(:) = 0.0d0
+  W_M1(:) = 1.0d0
+  W_M1p(:) = 1.0d0
+  W_M1m(:) = 1.0d0
+  v_M1(:) = 0.0d0
+  v_M1p(:) = 0.0d0
+  v_M1m(:) = 0.0d0
+  gam_M1(:) = 1.0d0
   
   q(:,:) = 0.0d0
   qold(:,:) = 0.0d0
