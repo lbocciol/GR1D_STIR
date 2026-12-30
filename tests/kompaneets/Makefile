@@ -8,7 +8,7 @@ B = build
 MODFLAG = -J
 UNIT = test_couplings test_flux test_implicit test_lab_mapping
 KOM = $(SRC)/M1/M1_Kompaneets.F90
-HOOKSRC = $(SRC)/GR1D_module.F90 stub_nuc_eos.F90 $(KOM) test_utils.F90 test_hook.F90
+HOOKSRC = $(SRC)/GR1D_module.F90 stub_nuc_eos.F90 $(SRC)/M1/M1_frame.F90 $(KOM) test_utils.F90 test_hook.F90
 
 .PHONY: unit hook debug python gr1d mc clean
 unit: $(UNIT:%=$(B)/%.ok)

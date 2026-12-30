@@ -9,6 +9,7 @@ program test_hook
   integer, parameter :: ng = ng12, ns = 3
   real*8, allocatable :: q0(:,:,:,:),qf0(:,:,:,:),src0(:,:),en0(:),q1(:,:,:,:),qf1(:,:,:,:),src1(:,:),en1(:)
   real*8 :: dts,dE,dF,w12(ng),h(ng-1),eint(ng-1),theta(ng-1),ecen(ng),Gam(ng-1),wn(ng-1),bedge(ng-1),f0(ng),f(ng)
+  integer :: nopen,nlim
   real*8 :: nn,np,SA,J,worst(10),c(ng),numb,moved
   integer :: i,g,k,it,ierr,nth(3),m,ngood,nfree
   logical :: same,free
@@ -30,6 +31,8 @@ program test_hook
   M1_moment_to_distro_inverse = 1.0d0/M1_moment_to_distro
   allocate(q_M1(n1,ns,ng,3),q_M1_fluid(n1,ns,ng,2),q_M1_extra(n1,ns,ng,4),M1_matter_source(n1,4))
   allocate(rho(n1),temp(n1),ye(n1),alp(n1),X(n1),W(n1),v(n1),v1(n1),energy_nu(n1),mom_nu(n1),press_nu(n1))
+  allocate(Wp(n1),Wm(n1),vp(n1),vm(n1),W_M1(n1),W_M1p(n1),W_M1m(n1),v_M1(n1),v_M1p(n1),v_M1m(n1),gam_M1(n1),v_prev(n1))
+  allocate(src_M1(n1,ns),dlngam_M1(n1)); src_M1 = 0.0d0
   allocate(q0,q1,mold=q_M1); allocate(qf0,qf1,mold=q_M1_fluid); allocate(src0,src1,mold=M1_matter_source)
   allocate(en0,en1,mold=energy_nu)
   dts = 5.0d-7*time_gf
@@ -39,6 +42,7 @@ program test_hook
   call check("C6 number weights consistent with M1_moment_to_distro",maxval(c)/minval(c)-1.0d0,1.0d-13)
 
   call fill(0.3d0)
+  call M1_frame(.false.)
   call M1_Kompaneets(dts)
   moved = maxval(abs(q_M1-q0)/abs(q0))
   call check_true("the driver changes the spectra",moved.gt.1.0d-3)
@@ -86,6 +90,7 @@ program test_hook
   call check_true("C9 ghosts, outer zones and Eddington factors untouched",same)
   number_species_to_evolve = 1
   call fill(0.3d0)
+  call M1_frame(.false.)
   call M1_Kompaneets(dts)
   call check_true("C9 unevolved species untouched",all(q_M1(:,2:3,:,:).eq.q0(:,2:3,:,:)) &
        .and.any(q_M1(:,1,:,1).ne.q0(:,1,:,1)))
@@ -98,6 +103,7 @@ program test_hook
   q_M1_extra(:,3,:,:) = q_M1_extra(:,1,:,:)
   q_M1_fluid(:,3,:,:) = 4.0d0*q_M1_fluid(:,1,:,:)
   q0 = q_M1
+  call M1_frame(.false.)
   call M1_Kompaneets(dts)
   worst = 0.0d0
   do k=ghosts1+1,M1_imaxradii
@@ -127,6 +133,17 @@ program test_hook
   call check_true("C10 the spectra changed",worst(7).gt.1.0d-2)
   call check_true("C10 most zones do not need it",nfree.gt.100)
 
+  ! rotating gas, with and without radial velocity, in the frame of M1_frame: in the gas frame it must be the same as at rest
+  call rotating()
+  call check("C11 rotation: change of J in the gas frame as at rest, vphi only",worst(1),1.0d-10)
+  call check("C11 rotation: change of J in the gas frame as at rest, vphi and v",worst(6),1.0d-10)
+  write(*,*) "spectra without and with the safeguard:",nopen,nlim
+  call check_true("C11 rotation: enough spectra without the safeguard",nopen.gt.30)
+  call check("C12 rotation: number conserved in every zone",worst(2),1.0d-13)
+  call check("C12 rotation: energy given to the gas = energy lost by J",worst(3),1.0d-10)
+  call check_true("C12 rotation: the spectra changed",worst(4).gt.1.0d-2)
+  call check("C12 rotation: do_rotation without rotation changes nothing",worst(5),1.0d-13)
+
   ! C8: threads
   dts = 5.0d-7*time_gf
   nth = (/1,2,8/)
@@ -134,6 +151,7 @@ program test_hook
      call omp_set_num_threads(nth(m))
      call seed_rng()
      call fill(0.3d0)
+     call M1_frame(.false.)
      call M1_Kompaneets(dts)
      if (m.eq.1) then
         q1 = q_M1; qf1 = q_M1_fluid; src1 = M1_matter_source; en1 = energy_nu
@@ -145,6 +163,83 @@ program test_hook
   call finish()
 
 contains
+
+  subroutine rotating()
+    ! runs 1-4: at rest, vphi = 0.7, at rest with do_rotation on, vphi = 0.7 with v. Same J, H/J and proper time
+    real*8 :: dJ1(60,ns,ng), Jo, h, fs(ng), tau, vr, Wr, P, dJ(ng)
+    integer :: m, kz, i, g
+    logical :: free
+    worst = 0.0d0; nopen = 0; nlim = 0
+    tau = 5.0d-7*time_gf
+    GR = .true.
+    do m=1,4
+       call seed_rng()
+       do_rotation = m.gt.1
+       do kz=1,n1
+          rho(kz) = rndlog(1.0d10,1.0d14)*rho_gf; temp(kz) = rndlog(2.0d0,20.0d0); ye(kz) = rnd(0.05d0,0.5d0)
+          X(kz) = 1.2d0; v(kz) = 0.0d0; vr = 0.0d0
+          W(kz) = 1.0d0
+          if (m.eq.2.or.m.eq.4) W(kz) = 1.0d0/sqrt(1.0d0-2.0d0/3.0d0*0.49d0)
+          if (m.eq.4) then
+             vr = 0.3d0*sin(1.0d0*kz)
+             v(kz) = vr/W(kz)                 ! W is still the gamma of vphi alone
+             W(kz) = W(kz)/sqrt(1.0d0-vr**2)
+          endif
+          alp(kz) = tau*W(kz)/dts             ! the same proper time in every run
+          Wp(kz) = W(kz); Wm(kz) = W(kz); vp(kz) = v(kz); vm(kz) = v(kz)
+          Wr = 1.0d0/sqrt(1.0d0-vr**2)
+          do i=1,ns
+             call random_spectrum(ecen,fs)
+             do g=1,ng
+                Jo = max(1.0d-12,0.7d0*fs(g))*M1_moment_to_distro_inverse(g)*merge(4.0d0,1.0d0,i.eq.3)
+                h = 0.25d0*rnd(-1.0d0,1.0d0)
+                q_M1(kz,i,g,1) = Wr**2*Jo*(1.0d0+2.0d0*vr*h+vr**2/3.0d0)
+                q_M1(kz,i,g,2) = X(kz)*Wr**2*Jo*((1.0d0+vr**2)*h+vr*4.0d0/3.0d0)
+                P = Wr**2*Jo*(vr**2+2.0d0*vr*h+1.0d0/3.0d0)
+                q_M1(kz,i,g,3) = X(kz)**2*P/q_M1(kz,i,g,1)
+                q_M1_extra(kz,i,g,1:3) = 0.0d0
+                q_M1_extra(kz,i,g,4) = 1.0d0/3.0d0
+                q_M1_fluid(kz,i,g,1) = Jo
+                q_M1_fluid(kz,i,g,2) = Wr*h*Jo/X(kz)
+             enddo
+          enddo
+       enddo
+       v1 = v
+       q0 = q_M1; qf0 = q_M1_fluid
+       M1_matter_source = 0.0d0; energy_nu = 0.0d0; mom_nu = 0.0d0; press_nu = 0.0d0
+       call M1_frame(.false.)
+       call M1_Kompaneets(dts)
+       do kz=ghosts1+1,M1_imaxradii
+          P = 0.0d0
+          do i=1,ns
+             ! exact at fixed H: dJ = dE - v dF/X, v the radial velocity seen by the rotating observer
+             dJ = q_M1(kz,i,:,1)-q0(kz,i,:,1)-v_M1(kz)*(q_M1(kz,i,:,2)-q0(kz,i,:,2))/X(kz)
+             P = P+sum(dJ)
+             if (m.eq.1) dJ1(kz,i,:) = dJ
+             if (m.eq.2) worst(1) = max(worst(1),maxval(abs(dJ-dJ1(kz,i,:)))/maxval(qf0(kz,i,:,1)))
+             if (m.eq.3) worst(5) = max(worst(5),maxval(abs(dJ-dJ1(kz,i,:)))/maxval(qf0(kz,i,:,1)))
+             if (m.eq.4) then
+                ! dF = X v dE: no group had the safeguard against |F| > X E, which changes J (tests C3)
+                free = all(abs(q_M1(kz,i,:,2)-q0(kz,i,:,2)-X(kz)*v_M1(kz)*(q_M1(kz,i,:,1)-q0(kz,i,:,1))).le. &
+                     1.0d-12*(q_M1(kz,i,:,1)+q0(kz,i,:,1)))
+                if (free) then
+                   nopen = nopen+1
+                   worst(6) = max(worst(6),maxval(abs(dJ-dJ1(kz,i,:)))/maxval(qf0(kz,i,:,1)))
+                else
+                   nlim = nlim+1
+                endif
+             endif
+             worst(2) = max(worst(2),abs(sum(dJ/ecen))/sum(q0(kz,i,:,1)/ecen))
+             worst(4) = max(worst(4),maxval(abs(dJ/qf0(kz,i,:,1))))
+          enddo
+          ! M1_conservativeupdate: energy dts*source(3)/gam, radial momentum dts*source(2). Heat = W (dE - v dS), and the
+          ! volume at rest is W times that in the lab
+          h = dts*(M1_matter_source(kz,3)/gam_M1(kz)-v(kz)*M1_matter_source(kz,2))
+          worst(3) = max(worst(3),abs(h+P)/sum(qf0(kz,:,:,1)))
+       enddo
+    enddo
+    do_rotation = .false.
+  end subroutine rotating
 
   subroutine boosted(vv, m)
     ! state m: velocity vv(m) for a fixed state in the fluid frame. J1, heat1: result of the gas at rest
@@ -184,6 +279,7 @@ contains
     v1 = v
     q0 = q_M1; qf0 = q_M1_fluid
     M1_matter_source = 0.0d0; energy_nu = 0.0d0; mom_nu = 0.0d0; press_nu = 0.0d0
+    call M1_frame(.false.)
     call M1_Kompaneets(dts)
     do kz=ghosts1+1,M1_imaxradii
        ! E - v F/X = J + v H, and an isotropic source leaves H as it was

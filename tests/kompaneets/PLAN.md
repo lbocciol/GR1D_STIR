@@ -82,7 +82,7 @@ No stage of the step is in the fluid frame: E and F are lab-frame throughout, fl
 Group energies are fluid-frame; E, F are lab-frame. Per zone k and species i (W, v, X, alp chosen as in `M1_implicitstep.F90:212-260`, including non-GR and `v_order=0`; g_i = 4 for nux, 1 otherwise):
 1. J = `q_M1_fluid(k,i,:,1)`, f = J*`M1_moment_to_distro`/g_i, h = X |`q_M1_fluid(k,i,:,2)`|/(W J), chi = `q_M1_extra(k,i,:,4)`.
 2. dtau = alp dts/W. The kernel returns Gamma/c in MeV^3 cm^-1, so dtau*Gamma = (Gamma/c) * `nulib_opacity_gf` * dtau. After `M1_init`, `nulibtable_energies/etop/ebottom` are in code units (divide by `nulib_energy_gf`); `nulibtable_ewidths` is still in MeV. Solve for f*. J* = g_i f* `M1_moment_to_distro_inverse`, dJ = J*-J.
-3. The fluid-frame source is isotropic, S^a = s u^a (as GR1D's emissivity: `alp*W*eta`, `alp*X*W*v*eta`), hence **dE = W^2 dJ, dF = X W^2 v dJ**.
+3. The fluid-frame source is isotropic, S^a = s u^a (as GR1D's emissivity: `alp*W*eta`, `alp*X*W*v*eta`), hence **dE = W^2 dJ, dF = X W^2 v dJ**. W and v are `W_M1`, `v_M1`, dts is dts/`gam_M1` (without rotation W, v and 1), see "Rotation".
 4. Safeguard, with Fh = F/X, d = 1e-8 and E - v Fh = J + v H > 0:
    - First, per zone and species, dJ -> theta dJ in all groups, theta = min(1, min_j (1-1e-6)(E - v Fh)_j/(-dJ_j)) over the groups with dJ_j < 0. This keeps sum(dJ/eps) = 0.
    - Then, in a group with dJ < 0 and (E+dE <= 0 or |Fh+dFh| > E+dE): N = E - v Fh + dJ, s = sign(Fh+dFh), E' = N/(1 - v s (1-d)), Fh' = s (1-d) E'; use dE = E'-E, dF = X (Fh'-Fh).
@@ -109,7 +109,7 @@ module kompaneets_kernels
   kom_flux(ng, f, ghat, ez, bedge, Flx)                      ! tests and diagnostics
   kom_tridiag(n, w, a, u, rhs, x)
   kom_implicit(ng, w, h, theta, f0, T, Gam, bedge, dtau, f, niter, ierr)
-  kom_fluid_to_lab(E, F, J, Jstar, W, v, X, dE, dF)
+  kom_fluid_to_lab(ng, eps, E, F, J, dJ, W, v, X, dE, dF, nguard, ok)
 end module
 subroutine M1_Kompaneets(dts)   ! OpenMP over zones, species loop inside
 ```
@@ -203,6 +203,9 @@ Heating error in % against the exact integral, icorr = 0 / 1 / 2 (fine: 4000 uni
 | C5 | `M1_matter_source(k,3)*dts = -sum dE`, `(k,2)*dts = -sum dF/X`, `(k,4)` unchanged |
 | C6, C7 | grid units consistent with `M1_moment_to_distro`; nux with g = 4 equals nue at J/4 |
 | C8, C9 | 1, 2, 8 threads bit-identical; ghosts, zones beyond `M1_imaxradii` and unevolved species untouched |
+| C10 | same gas and neutrinos in the fluid frame at v = 0 and +-0.3, different `alp` and `X`: same exchange in the same proper time |
+| C11 | driver with vphi = 0.7, with and without radial velocity to 0.3: dJ = dE - v dF/X as at rest after the same proper time, where the safeguard did not act |
+| C12 | same runs: number conserved in every zone, energy given to the gas is what J lost, `do_rotation` without rotation changes nothing |
 | G1 | unmodified code, 1 against 8 threads: bit-identical, otherwise its noise is the tolerance below (3 against 4 threads was bit-identical over 300 steps, 2026-12-27) |
 | G2 | unmodified binary against `Kompa` with the flag absent and with 0, 20 steps in each phase: `h5diff` empty |
 | G3 | one step on and off from the same dump: per zone and species sum((dE - v dF/X)/eps) = 0 to 1e-10, dF = X v dE to 1e-6 where the safeguard did not act, matter gains -4 pi sum dE |
@@ -259,6 +262,33 @@ A run has failed if it stops early, prints NaN, "no tolerance after 100 iteratio
 - G3 matter energy: only testable where the exchange exceeds the noise of the EOS root find (about 1e-9 of rho eps), so not in early collapse.
 - Fixed: `Calculate_additional_derivs` (`nuc_eos/readtable.F90`), EOS derivatives for the convection criterion. No `implicit none`, undefined `hbarc_mevcm` (all of `ynu` was Inf) and single-precision `fnu`, `fanu`; derivatives at the lowest Ye stored at `(i,1,k)` instead of `(i,j,1)`; pressure of the wrong point at the Ye ends of `dpdye`; log10 P instead of P in `dpdrho`; missing ln(10) in `dpdye`, `dsdye`, `dyLdT`, `dyLdrho`; NaN in the constant-Y_L tables where `dpdye` = 0. All tables checked at every point against derivatives computed independently from the EOS file, the combined ones against P along constant s and Y_L. No effect on the evolution: nothing here calls the routines that use them, runs stay bit-identical to the baseline.
 - Never copy a new binary over one that is running (a run died of SIGTRAP).
+
+## Production runs (2026-12-28 to 30)
+
+Term off and on, no NaN and no solver failure in any of them.
+
+- **The term makes stars explode earlier.** Shock at 400 km after bounce: mesa20, alpha_turb 1.55, 335 ms off and 288 ms on; LC18 `015a000`, 1.55, 478 and 316 ms. mesa20
+  with the term on: 313 ms with alpha_turb 1.50, 359 ms with 1.45, not within 500 ms with 1.40. About 1.48 reproduces the 335 ms. **alpha_turb needs a new calibration,**
+  with more than one star, because `015a000` reacts much more strongly.
+- **Collapse to a black hole hardly changes.** 045.0 (rotating) from the progenitor: 1.6 ms earlier with `M1_rotation_level` 1, 0.7 ms later with level 2, of about 350 ms.
+  The mean energy of nux is 6% lower, luminosities change by about 1%. `040a300` (no rotation), restarted from a dump: nux mean energy 6% and luminosity 2% lower.
+- More messages "transferring terms to implicit" than before come from energy groups that are almost empty. No effect on the results.
+
+## Rotation (2026-12-28)
+
+With `do_rotation` the W of the hydro contains vphi, 1/W^2 = 1 - v^2 - 2/3 vphi^2 (`con2prim.F90`), while v is the radial velocity alone. M1 used both together in all its terms, but its formulas need W^2 (1-v^2) = 1. With a = W^2 (1-v^2) > 1, compared with exact Lorentz boosts: emission and absorption changed J too fast by a^2 and heated the gas too much by a, the drag on the flux was too large by a^2. The first version of this term had the same errors. a at 1e11 to 1e13 g/cc: 1.01-1.07 in the earliest and up to 1.20 in the latest AD22 dumps, 1.37-1.39 in 16TI.
+
+Now (`src/M1/M1_frame.F90`) E and F are the moments seen by an observer who moves with vphi but not with v:
+
+- W_M1 = sqrt(1+W^2 v^2), v_M1 = W v/W_M1, gam_M1 = W/W_M1. W_M1^2 (1-v_M1^2) = 1, so all formulas of M1 and of this term hold unchanged.
+- The clock of this observer is slow by gam: every zone advances by dt/gam, in the spatial flux, the energy coupling, the interactions and this term. Conserved per coordinate volume are gam E and gam F: when gam changes, `M1_frame` keeps these products.
+- The gas gets leptons and radial momentum as before and the energy divided by gam. At fixed angular momentum that is the exact heat in its own frame.
+- `energy_nu`, `mom_nu`, `press_nu` for the metric stay the plain sums of E, F and P. The lab energy would also contain the rotational energy of the neutrinos, gam^2 (1-1/gam^2) (E+P_phi), but the gas keeps their angular momentum and does not pay for it: it loses exactly the change of E. With the lab energy the 045.0 dump gained 1e-3 Msun at the restart, with E 4e-4.
+- Restart files of rotating runs have the entry `M1_rotating_frame`. Files without it are converted on reading: J and the flux in the gas frame are kept. Such a restart is not smooth: E grows from J/W^2 to J, 4e-4 Msun in 045.0, and the core contracts for a few ms. Collapse times should come from runs that use the new form from the start.
+
+Angular momentum carried away by neutrinos and the shift of their energies with rotation are in `src/M1/M1_angmom.F90` (`M1_rotation_level = 2`), see `tests/m1_rotation/README.md`.
+
+Tests: `tests/m1_rotation` calls `M1_frame`, `M1_implicitstep` and the conversion of old files and compares with exact boosts (vphi to 0.7, v to 0.4). With the old frame 10 of its 16 checks fail, by factors. Details in `tests/m1_rotation/README.md`. C11 and C12 test this term. `do_rotation` with vphi = 0 agrees with a run without rotation to 1e-12 after 20 steps. Lepton budget over 1.5 ms (`tests/m1_rotation/budget.py`; gas, neutrinos, outflow, infall), 045.0: 12% of the escaped leptons missing before, 1.4% now; without rotation (25 Msun, exploding) 5%. Without rotation the code is bit-identical to 6a3f586 over 20 steps with `-fp-model strict`; with the normal flags single values differ by rounding (at most 2e-11 of the largest value of a quantity, `mom_nu`; most 1e-13).
 
 ## Results and checks (2026-12-27)
 

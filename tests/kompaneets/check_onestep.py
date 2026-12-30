@@ -6,10 +6,15 @@ import h5py, numpy as np
 d0, off, on = (h5py.File(p, "r") for p in sys.argv[1:4])
 g = 4
 E0, E1 = off["q_M1"][()], on["q_M1"][()]              # moment, group, species, zone
+if "M1_rotating_frame" in off:                         # gam E is kept when gam changes at the end of the step
+    gam = [f["W"][()] / np.sqrt(1 + (f["W"][()] * f["v"][()]) ** 2) for f in (off, on)]
+    E1[:2] *= gam[1] / gam[0]
 dE, dF = (E1[m, :, :, g:-g] - E0[m, :, :, g:-g] for m in (0, 1))
 E, F = E0[0, :, :, g:-g], E0[1, :, :, g:-g]
 eps = off["nulibtable_energies"][()][:, None, None]
 X, v, W = (off[k][g:-g] for k in ("X", "v", "W"))
+if "M1_rotating_frame" in off:                         # W and v of the moments, see src/M1/M1_frame.F90
+    v = W * v / np.sqrt(1 + (W * v) ** 2)
 bad = 0
 
 

@@ -488,7 +488,7 @@ end module kompaneets_kernels
 
 #ifndef KOMPANEETS_STANDALONE
 
-subroutine M1_Kompaneets(dts)
+subroutine M1_Kompaneets(dts_lab)
 
   ! Called between M1_implicitstep and M1_conservativeupdate: changes q_M1 and
   ! gives the energy and momentum to M1_matter_source. Uses the temperature and Ye
@@ -499,7 +499,8 @@ subroutine M1_Kompaneets(dts)
   use nulibtable, only : nulibtable_energies,nulibtable_etop,nulibtable_ebottom
   implicit none
 
-  real*8, intent(in) :: dts
+  real*8, intent(in) :: dts_lab
+  real*8 :: dts                          ! time step of a zone, as in M1_implicitstep
 
   real*8 :: wgt(number_groups),h(number_groups-1),eint(number_groups-1),theta(number_groups-1)
   real*8 :: Gam(number_groups-1),wn(number_groups-1),bedge(number_groups-1)
@@ -531,13 +532,14 @@ subroutine M1_Kompaneets(dts)
   kfail = 0
   fmax = 0.0d0
 
-  !$OMP PARALLEL DO PRIVATE(Gam,wn,bedge,f0,f,hflux,chi,oneW,W2,onev,v2,oneX,invX,invX2, &
+  !$OMP PARALLEL DO PRIVATE(dts,Gam,wn,bedge,f0,f,hflux,chi,oneW,W2,onev,v2,oneX,invX,invX2, &
   !$OMP onealp,g_i,dtau,Jold,Jfloor,dJ,dE,dF,ok,sumdE,sumdF,oneE,oneF,oneeddy,xrho,xtemp,xye,nn,np,SA, &
   !$OMP eosdummy,xneut,xprot,keytemp,keyerr,i,j,niter,info,nguard) REDUCTION(+:nev) REDUCTION(max:kfail,fmax) &
   !$OMP SCHEDULE(dynamic,4)
   do k=ghosts1+1,M1_imaxradii
 
-     ! metric and velocity as in M1_implicitstep
+     ! metric, velocity and time step as in M1_implicitstep (M1_frame: with rotation W_M1, v_M1 are not W, v)
+     dts = dts_lab/gam_M1(k)
      if (GR) then
         onealp = alp(k)
         oneX = X(k)
@@ -548,8 +550,8 @@ subroutine M1_Kompaneets(dts)
      endif
      if (v_order.eq.-1) then
         if (GR) then
-           oneW = W(k)
-           onev = v(k)
+           oneW = W_M1(k)
+           onev = v_M1(k)
         else
            onev = v1(k)
            oneW = 1.0d0/sqrt(1.0d0-onev**2)
@@ -652,6 +654,7 @@ subroutine M1_Kompaneets(dts)
         ! what the neutrinos lose goes to matter; no exchange of lepton number
         M1_matter_source(k,2) = M1_matter_source(k,2) - sumdF*invX/dts
         M1_matter_source(k,3) = M1_matter_source(k,3) - sumdE/dts
+        src_M1(k,i) = src_M1(k,i) - sumdE/dts
 
      enddo
   enddo
